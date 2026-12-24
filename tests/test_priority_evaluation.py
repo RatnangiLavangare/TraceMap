@@ -54,6 +54,7 @@ class TestPriorityEvaluation(unittest.TestCase):
             "P3 - Normal Testing"
         )
 
+    
     def test_priority_order(self):
 
         risk_results = [
@@ -72,12 +73,13 @@ class TestPriorityEvaluation(unittest.TestCase):
         self.assertEqual(
             priorities,
             [
-                "P3 - Normal Testing",
                 "P1 - Test First",
-                "P2 - Test Soon"
+                "P2 - Test Soon",
+                "P3 - Normal Testing"
             ]
         )
 
+        
 
 if __name__ == "__main__":
     unittest.main()
