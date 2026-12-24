@@ -1,6 +1,5 @@
 
 import streamlit as st
-import pandas as pd
 import os
 
 from analyzer.file_scanner import scan_python_file
@@ -27,11 +26,58 @@ st.write(
 
 st.divider()
 
+
+# PROJECT MONITORING DASHBOARD
+
 st.header("📊 Project Monitoring Dashboard")
 
-st.info("Scan your project to begin analysis.")
+project_path = os.getcwd()
+
+all_python_files = []
+
+for root, dirs, files in os.walk(project_path):
+
+    dirs[:] = [
+        d for d in dirs
+        if d not in [".venv", "__pycache__", ".git", ".pytest_cache"]
+    ]
+
+    for file in files:
+
+        if file.endswith(".py"):
+            all_python_files.append(
+                os.path.relpath(
+                    os.path.join(root, file),
+                    project_path
+                ).replace("\\", "/")
+            )
+
+total_files = len(all_python_files)
+
+col1, col2, col3 = st.columns(3)
+
+col1.metric("Total Python Files", total_files)
+
+col2.metric(
+    "Total Project Folders",
+    len([
+        folder for folder in os.listdir(project_path)
+        if os.path.isdir(os.path.join(project_path, folder))
+        and folder not in [".venv", ".git", "__pycache__", ".pytest_cache"]
+    ])
+)
+
+col3.metric("Project Status", "Ready")
+
+st.info(
+    "TraceMap is ready to analyze software changes "
+    "and monitor project dependencies."
+)
 
 st.divider()
+
+
+# FILE SCANNER
 
 st.header("📁 Project Analysis")
 
@@ -62,15 +108,21 @@ if uploaded_file is not None:
 
 st.divider()
 
+
+# DEPENDENCY ANALYSIS
+
 st.header("🔗 Dependency Analysis")
 
 if st.button("Scan TraceMap Project"):
 
-    project_path = os.getcwd()
-
     dependencies = analyze_dependencies(project_path)
 
     st.success("Project Scan Completed!")
+
+    st.metric(
+        "Total Dependencies",
+        sum(len(imports) for imports in dependencies.values())
+    )
 
     st.subheader("Python Files Found")
 
@@ -80,6 +132,7 @@ if st.button("Scan TraceMap Project"):
     st.subheader("File Dependencies")
 
     for file_name, imports in dependencies.items():
+
         st.write(f"**{file_name}**")
         st.write("Imports:", imports)
 
@@ -88,47 +141,28 @@ if st.button("Scan TraceMap Project"):
     graph_figure = create_dependency_graph(dependencies)
 
     if graph_figure:
+
         st.plotly_chart(
             graph_figure,
             use_container_width=True
         )
+
     else:
         st.info("No dependencies found to display.")
 
 
 st.divider()
 
+
+# CHANGE IMPACT ANALYSIS
+
 st.header("🔍 Change Impact Analysis")
 
-project_path = os.getcwd()
-
-python_files = []
-
-for root, dirs, files in os.walk(project_path):
-
-    dirs[:] = [
-        d for d in dirs
-        if d not in [".venv", "__pycache__", ".git"]
-    ]
-
-    for file in files:
-
-        if file.endswith(".py"):
-
-            full_path = os.path.join(root, file)
-
-            relative_path = os.path.relpath(
-                full_path, project_path
-            ).replace("\\", "/")
-
-            python_files.append(relative_path)
-
-
-if python_files:
+if all_python_files:
 
     changed_file = st.selectbox(
         "Select the file that has been changed:",
-        python_files
+        all_python_files
     )
 
     if st.button("Analyze Change Impact"):
@@ -154,6 +188,24 @@ if python_files:
                 dependencies
             )
 
+            # RISK-BASED DEPENDENCY GRAPH
+
+            st.subheader("📊 Risk-Based Dependency Graph")
+
+            risk_graph = create_dependency_graph(
+                dependencies,
+                risk_results
+            )
+
+            if risk_graph:
+
+                st.plotly_chart(
+                    risk_graph,
+                    use_container_width=True
+                )
+
+            # RISK ANALYSIS
+
             st.subheader("⚠️ Risk Analysis")
 
             if risk_results:
@@ -169,33 +221,65 @@ if python_files:
 
                 if max_score >= 70:
                     overall_level = "High"
+
                 elif max_score >= 40:
                     overall_level = "Medium"
+
                 else:
                     overall_level = "Low"
 
-                st.metric(
+                col1, col2, col3 = st.columns(3)
+
+                col1.metric(
                     "Average Risk Score",
                     f"{average_score}/100"
                 )
 
-                st.metric(
+                col2.metric(
                     "Overall Risk Level",
                     overall_level
                 )
 
-                st.metric(
+                col3.metric(
                     "Total Impacted Files",
                     len(risk_results)
                 )
 
+                # RISK SCORE BREAKDOWN
+
+                st.subheader("Risk Score Breakdown")
+
                 for item in risk_results:
 
+                    st.write(f"**File:** {item['file']}")
+
                     st.write(
-                        f"File: {item['file']} | "
-                        f"Score: {item['risk_score']}/100 | "
-                        f"Risk: {item['risk_level']}"
+                        f"**Total Risk Score:** "
+                        f"{item['risk_score']}/100"
                     )
+
+                    st.write(
+                        f"Impact Score: "
+                        f"{item['impact_score']}/40"
+                    )
+
+                    st.write(
+                        f"Dependency Score: "
+                        f"{item['dependency_score']}/30"
+                    )
+
+                    st.write(
+                        f"Centrality Score: "
+                        f"{item['centrality_score']}/30"
+                    )
+
+                    st.write(
+                        f"Risk Level: {item['risk_level']}"
+                    )
+
+                    st.divider()
+
+            # TESTING PRIORITY
 
             priority_list = calculate_testing_priority(
                 risk_results
@@ -210,7 +294,17 @@ if python_files:
                 st.warning(item["priority"])
 
         else:
+
             st.success("No dependent files found.")
 
 else:
+
     st.info("No Python files found in the project.")
+
+
+st.divider()
+
+st.caption(
+    "TraceMap | Dynamic Software Change Impact "
+    "and Risk Analysis System"
+)

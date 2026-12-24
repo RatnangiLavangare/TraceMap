@@ -1,3 +1,4 @@
+
 import networkx as nx
 import plotly.graph_objects as go
 
@@ -9,30 +10,38 @@ def create_dependency_graph(dependencies, risk_results=None):
     risk_results = risk_results or []
 
     risk_map = {
-        item["file"].replace("\\", "/").replace("/", ".").removesuffix(".py"): item["risk_level"]
+        item["file"]: item["risk_level"]
         for item in risk_results
     }
 
-    for file_name in dependencies:
-        graph.add_node(file_name)
+    # Add all project files
+    for module_name in dependencies:
+        graph.add_node(module_name)
 
-    for file_name, imports in dependencies.items():
+    # Create dependency connections
+    for module_name, imports in dependencies.items():
 
         for imported in imports:
 
-            imported_name = imported.split(".")[-1]
+            for target in dependencies:
 
-            for target_file in dependencies:
+                if (
+                    imported == target
+                    or imported.startswith(target + ".")
+                    or target.startswith(imported + ".")
+                ):
 
-                target_name = target_file.replace(".py", "")
-
-                if imported_name == target_name:
-                    graph.add_edge(file_name, target_file)
+                    if module_name != target:
+                        graph.add_edge(module_name, target)
 
     if len(graph.nodes) == 0:
         return None
 
-    positions = nx.spring_layout(graph, seed=42)
+    positions = nx.spring_layout(
+        graph,
+        seed=42,
+        k=1.5
+    )
 
     edge_x = []
     edge_y = []
@@ -49,13 +58,14 @@ def create_dependency_graph(dependencies, risk_results=None):
         x=edge_x,
         y=edge_y,
         mode="lines",
-        line=dict(width=1, color="gray"),
+        line=dict(width=1.5, color="gray"),
         hoverinfo="none"
     )
 
     node_x = []
     node_y = []
     node_colors = []
+    node_labels = []
 
     for node in graph.nodes():
 
@@ -64,9 +74,7 @@ def create_dependency_graph(dependencies, risk_results=None):
         node_x.append(x)
         node_y.append(y)
 
-        module_name = node.replace("\\", "/").replace("/", ".").removesuffix(".py")
-
-        risk_level = risk_map.get(module_name, "Low")
+        risk_level = risk_map.get(node, "Low")
 
         if risk_level == "High":
             node_colors.append("red")
@@ -77,17 +85,23 @@ def create_dependency_graph(dependencies, risk_results=None):
         else:
             node_colors.append("green")
 
+        node_labels.append(
+            f"File: {node}<br>Risk: {risk_level}"
+        )
+
     node_trace = go.Scatter(
         x=node_x,
         y=node_y,
         mode="markers+text",
         text=list(graph.nodes()),
         textposition="bottom center",
+        hovertext=node_labels,
+        hoverinfo="text",
         marker=dict(
-            size=25,
-            color=node_colors
-        ),
-        hoverinfo="text"
+            size=28,
+            color=node_colors,
+            line=dict(width=1, color="black")
+        )
     )
 
     figure = go.Figure(
@@ -97,8 +111,9 @@ def create_dependency_graph(dependencies, risk_results=None):
     figure.update_layout(
         title="TraceMap - Risk-Based Dependency Graph",
         showlegend=False,
-        height=550,
+        height=600,
         template="plotly_white"
     )
 
     return figure
+
