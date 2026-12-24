@@ -7,87 +7,130 @@ EXCLUDED_DIRS = {
     ".venv",
     "__pycache__",
     ".git",
-    ".pytest_cache"
+    ".pytest_cache",
+    "venv",
+    "env"
 }
+
+
+def get_module_name(file_path, project_path):
+
+    relative_path = os.path.relpath(
+        file_path,
+        project_path
+    ).replace("\\", "/")
+
+    module_name = relative_path[:-3].replace("/", ".")
+
+    if module_name.endswith(".__init__"):
+        module_name = module_name[:-9]
+
+    return module_name
+
+
+def resolve_relative_import(module_name, level, imported_module):
+
+    package_parts = module_name.split(".")[:-1]
+
+    if level > 1:
+        package_parts = package_parts[:-(level - 1)]
+
+    if imported_module:
+        package_parts.extend(imported_module.split("."))
+
+    return ".".join(package_parts)
+
+
+def extract_imports(file_path, module_name):
+
+    imports = []
+
+    try:
+
+        with open(
+            file_path,
+            "r",
+            encoding="utf-8"
+        ) as source:
+
+            tree = ast.parse(source.read())
+
+        for node in ast.walk(tree):
+
+            if isinstance(node, ast.Import):
+
+                for item in node.names:
+
+                    if item.name not in imports:
+                        imports.append(item.name)
+
+            elif isinstance(node, ast.ImportFrom):
+
+                imported_module = node.module or ""
+
+                if node.level > 0:
+
+                    imported_module = resolve_relative_import(
+                        module_name,
+                        node.level,
+                        imported_module
+                    )
+
+                if imported_module:
+
+                    if imported_module not in imports:
+                        imports.append(imported_module)
+
+                for item in node.names:
+
+                    if item.name == "*":
+                        continue
+
+                    if imported_module:
+
+                        full_import = (
+                            imported_module + "." + item.name
+                        )
+
+                        if full_import not in imports:
+                            imports.append(full_import)
+
+    except (SyntaxError, UnicodeDecodeError, OSError):
+        return []
+
+    return imports
 
 
 def analyze_dependencies(project_path):
 
     dependencies = {}
 
+    project_path = os.path.abspath(project_path)
+
     for root, dirs, files in os.walk(project_path):
 
-        dirs[:] = [
-            folder for folder in dirs
+        dirs[:] = sorted([
+            folder
+            for folder in dirs
             if folder not in EXCLUDED_DIRS
-        ]
+        ])
 
-        for file in files:
+        for file in sorted(files):
 
             if not file.endswith(".py"):
                 continue
 
             file_path = os.path.join(root, file)
 
-            relative_path = os.path.relpath(
-                file_path, project_path
-            ).replace("\\", "/")
+            module_name = get_module_name(
+                file_path,
+                project_path
+            )
 
-            module_name = relative_path[:-3].replace("/", ".")
-
-            if module_name.endswith(".__init__"):
-                module_name = module_name[:-9]
-
-            imports = []
-
-            try:
-
-                with open(
-                    file_path, "r", encoding="utf-8"
-                ) as source:
-
-                    tree = ast.parse(source.read())
-
-                for node in ast.walk(tree):
-
-                    if isinstance(node, ast.Import):
-
-                        for item in node.names:
-                            imports.append(item.name)
-
-                    elif isinstance(node, ast.ImportFrom):
-
-                        imported_module = node.module or ""
-
-                        if node.level > 0:
-
-                            package_parts = module_name.split(".")[:-1]
-
-                            if node.level > 1:
-                                package_parts = package_parts[
-                                    :-(node.level - 1)
-                                ]
-
-                            if imported_module:
-                                package_parts.extend(
-                                    imported_module.split(".")
-                                )
-
-                            imported_module = ".".join(package_parts)
-
-                        if imported_module:
-                            imports.append(imported_module)
-
-                        for item in node.names:
-
-                            if item.name != "*":
-                                if imported_module:
-                                    imports.append(
-                                        imported_module + "." + item.name
-                                    )
-
-            except (SyntaxError, UnicodeDecodeError, OSError):
-                imports = []
+            imports = extract_imports(
+                file_path,
+                module_name
+            )
 
             dependencies[module_name] = imports
 
