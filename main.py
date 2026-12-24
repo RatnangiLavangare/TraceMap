@@ -16,8 +16,14 @@ st.set_page_config(
     layout="wide"
 )
 
+
+# APPLICATION HEADER
+
 st.title("🔍 TraceMap")
-st.subheader("Dynamic Software Change Impact and Risk Analysis")
+
+st.subheader(
+    "Dynamic Software Change Impact and Risk Analysis"
+)
 
 st.write(
     "Analyze software changes, identify affected files "
@@ -38,36 +44,60 @@ all_python_files = []
 for root, dirs, files in os.walk(project_path):
 
     dirs[:] = [
-        d for d in dirs
-        if d not in [".venv", "__pycache__", ".git", ".pytest_cache"]
+        folder for folder in dirs
+        if folder not in [
+            ".venv",
+            "__pycache__",
+            ".git",
+            ".pytest_cache"
+        ]
     ]
 
     for file in files:
 
         if file.endswith(".py"):
-            all_python_files.append(
-                os.path.relpath(
-                    os.path.join(root, file),
-                    project_path
-                ).replace("\\", "/")
-            )
+
+            relative_path = os.path.relpath(
+                os.path.join(root, file),
+                project_path
+            ).replace("\\", "/")
+
+            all_python_files.append(relative_path)
+
+
+all_python_files.sort()
 
 total_files = len(all_python_files)
 
+total_folders = len([
+    folder
+    for folder in os.listdir(project_path)
+    if os.path.isdir(os.path.join(project_path, folder))
+    and folder not in [
+        ".venv",
+        ".git",
+        "__pycache__",
+        ".pytest_cache"
+    ]
+])
+
+
 col1, col2, col3 = st.columns(3)
 
-col1.metric("Total Python Files", total_files)
+col1.metric(
+    "Total Python Files",
+    total_files
+)
 
 col2.metric(
     "Total Project Folders",
-    len([
-        folder for folder in os.listdir(project_path)
-        if os.path.isdir(os.path.join(project_path, folder))
-        and folder not in [".venv", ".git", "__pycache__", ".pytest_cache"]
-    ])
+    total_folders
 )
 
-col3.metric("Project Status", "Ready")
+col3.metric(
+    "Project Status",
+    "Ready"
+)
 
 st.info(
     "TraceMap is ready to analyze software changes "
@@ -88,22 +118,45 @@ uploaded_file = st.file_uploader(
 
 if uploaded_file is not None:
 
-    st.success(f"File uploaded: {uploaded_file.name}")
+    st.success(
+        f"File uploaded: {uploaded_file.name}"
+    )
 
-    result = scan_python_file(uploaded_file.getvalue())
+    result = scan_python_file(
+        uploaded_file.getvalue()
+    )
 
     if result["status"] == "Success":
 
         st.subheader("File Scan Results")
 
-        st.metric("Total Functions", result["total_functions"])
-        st.metric("Total Imports", result["total_imports"])
+        col1, col2 = st.columns(2)
 
-        st.write("Functions Found:", result["functions"])
-        st.write("Imports Found:", result["imports"])
+        col1.metric(
+            "Total Functions",
+            result["total_functions"]
+        )
+
+        col2.metric(
+            "Total Imports",
+            result["total_imports"]
+        )
+
+        st.write(
+            "Functions Found:",
+            result["functions"]
+        )
+
+        st.write(
+            "Imports Found:",
+            result["imports"]
+        )
 
     else:
-        st.error(result["message"])
+
+        st.error(
+            result["message"]
+        )
 
 
 st.divider()
@@ -115,30 +168,51 @@ st.header("🔗 Dependency Analysis")
 
 if st.button("Scan TraceMap Project"):
 
-    dependencies = analyze_dependencies(project_path)
+    dependencies = analyze_dependencies(
+        project_path
+    )
 
-    st.success("Project Scan Completed!")
+    st.success(
+        "Project Scan Completed!"
+    )
+
+    total_dependencies = sum(
+        len(imports)
+        for imports in dependencies.values()
+    )
 
     st.metric(
         "Total Dependencies",
-        sum(len(imports) for imports in dependencies.values())
+        total_dependencies
     )
 
     st.subheader("Python Files Found")
 
     for file_name in dependencies:
-        st.write("📄", file_name)
+
+        st.write(
+            "📄",
+            file_name
+        )
 
     st.subheader("File Dependencies")
 
     for file_name, imports in dependencies.items():
 
         st.write(f"**{file_name}**")
-        st.write("Imports:", imports)
 
-    st.subheader("📊 Software Dependency Graph")
+        st.write(
+            "Imports:",
+            imports
+        )
 
-    graph_figure = create_dependency_graph(dependencies)
+    st.subheader(
+        "📊 Software Dependency Graph"
+    )
+
+    graph_figure = create_dependency_graph(
+        dependencies
+    )
 
     if graph_figure:
 
@@ -148,7 +222,10 @@ if st.button("Scan TraceMap Project"):
         )
 
     else:
-        st.info("No dependencies found to display.")
+
+        st.info(
+            "No dependencies found to display."
+        )
 
 
 st.divider()
@@ -172,16 +249,30 @@ if all_python_files:
             changed_file
         )
 
-        st.subheader("Impact Analysis Results")
+        st.subheader(
+            "Impact Analysis Results"
+        )
 
         if impacted_files:
 
-            st.warning("Affected files found!")
+            st.warning(
+                "Affected files found!"
+            )
 
             for file in impacted_files:
-                st.write("⚠️", file)
 
-            dependencies = analyze_dependencies(project_path)
+                st.write(
+                    "⚠️",
+                    file
+                )
+
+            # DEPENDENCY ANALYSIS
+
+            dependencies = analyze_dependencies(
+                project_path
+            )
+
+            # RISK CALCULATION
 
             risk_results = calculate_risk(
                 impacted_files,
@@ -190,7 +281,9 @@ if all_python_files:
 
             # RISK-BASED DEPENDENCY GRAPH
 
-            st.subheader("📊 Risk-Based Dependency Graph")
+            st.subheader(
+                "📊 Risk-Based Dependency Graph"
+            )
 
             risk_graph = create_dependency_graph(
                 dependencies,
@@ -204,28 +297,36 @@ if all_python_files:
                     use_container_width=True
                 )
 
-            # RISK ANALYSIS
+            # OVERALL RISK ANALYSIS
 
-            st.subheader("⚠️ Risk Analysis")
+            st.subheader(
+                "⚠️ Risk Analysis"
+            )
 
             if risk_results:
 
                 average_score = round(
-                    sum(item["risk_score"] for item in risk_results)
-                    / len(risk_results)
+                    sum(
+                        item["risk_score"]
+                        for item in risk_results
+                    ) / len(risk_results)
                 )
 
                 max_score = max(
-                    item["risk_score"] for item in risk_results
+                    item["risk_score"]
+                    for item in risk_results
                 )
 
                 if max_score >= 70:
+
                     overall_level = "High"
 
                 elif max_score >= 40:
+
                     overall_level = "Medium"
 
                 else:
+
                     overall_level = "Low"
 
                 col1, col2, col3 = st.columns(3)
@@ -245,27 +346,62 @@ if all_python_files:
                     len(risk_results)
                 )
 
-                # RISK SCORE BREAKDOWN
+                # DETAILED RISK SCORE BREAKDOWN
 
-                st.subheader("Risk Score Breakdown")
+                st.subheader(
+                    "📈 Risk Score Breakdown"
+                )
 
                 for item in risk_results:
 
-                    st.write(f"**File:** {item['file']}")
-
                     st.write(
-                        f"**Total Risk Score:** "
+                        f"**File: {item['file']}**"
+                    )
+
+                    st.metric(
+                        "Final Risk Score",
                         f"{item['risk_score']}/100"
                     )
 
                     st.write(
-                        f"Impact Score: "
+                        f"Risk Level: {item['risk_level']}"
+                    )
+
+                    st.write(
+                        "**Impact Analysis**"
+                    )
+
+                    st.write(
+                        f"Direct Impact Score: "
+                        f"{item['direct_impact_score']}/20"
+                    )
+
+                    st.write(
+                        f"Transitive Impact Score: "
+                        f"{item['transitive_impact_score']}/20"
+                    )
+
+                    st.write(
+                        f"Total Impact Score: "
                         f"{item['impact_score']}/40"
                     )
 
                     st.write(
-                        f"Dependency Score: "
+                        "**Dependency Analysis**"
+                    )
+
+                    st.write(
+                        f"Dependency Coupling Score: "
                         f"{item['dependency_score']}/30"
+                    )
+
+                    st.write(
+                        f"Dependency Count: "
+                        f"{item['dependency_count']}"
+                    )
+
+                    st.write(
+                        "**Network Analysis**"
                     )
 
                     st.write(
@@ -274,7 +410,18 @@ if all_python_files:
                     )
 
                     st.write(
-                        f"Risk Level: {item['risk_level']}"
+                        f"Degree Centrality: "
+                        f"{item['degree_centrality']}"
+                    )
+
+                    st.write(
+                        f"Direct Dependents: "
+                        f"{item['direct_dependents']}"
+                    )
+
+                    st.write(
+                        f"Transitive Dependents: "
+                        f"{item['transitive_dependents']}"
                     )
 
                     st.divider()
@@ -285,24 +432,43 @@ if all_python_files:
                 risk_results
             )
 
-            st.subheader("🧪 Testing Priority")
+            st.subheader(
+                "🧪 Testing Priority"
+            )
 
             for item in priority_list:
 
-                st.write("📌 File:", item["file"])
-                st.write("Risk Score:", item["risk_score"])
-                st.warning(item["priority"])
+                st.write(
+                    "📌 File:",
+                    item["file"]
+                )
+
+                st.write(
+                    "Risk Score:",
+                    item["risk_score"]
+                )
+
+                st.warning(
+                    item["priority"]
+                )
 
         else:
 
-            st.success("No dependent files found.")
+            st.success(
+                "No dependent files found."
+            )
 
 else:
 
-    st.info("No Python files found in the project.")
+    st.info(
+        "No Python files found in the project."
+    )
 
 
 st.divider()
+
+
+# APPLICATION FOOTER
 
 st.caption(
     "TraceMap | Dynamic Software Change Impact "

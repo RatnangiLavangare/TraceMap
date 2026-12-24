@@ -1,34 +1,110 @@
 
+from collections import deque
+
+
 def calculate_risk(impacted_files, dependencies=None):
 
     dependencies = dependencies or {}
 
-    total_impacted = len(impacted_files)
+    modules = set(dependencies.keys())
 
-    total_dependencies = sum(
-        len(imports)
-        for imports in dependencies.values()
-    )
+    # Build dependency graph
+    graph = {
+        module: set()
+        for module in modules
+    }
+
+    reverse_graph = {
+        module: set()
+        for module in modules
+    }
+
+    for module, imports in dependencies.items():
+
+        for imported in imports:
+
+            for target in modules:
+
+                if (
+                    imported == target
+                    or imported.startswith(target + ".")
+                ):
+
+                    if module != target:
+                        graph[module].add(target)
+                        reverse_graph[target].add(module)
 
     risk_results = []
 
+    total_modules = len(modules)
+
     for file in impacted_files:
 
-        impact_score = min(
-            total_impacted * 10, 40
+        # Direct impact
+        direct_dependents = reverse_graph.get(file, set())
+
+        direct_count = len(direct_dependents)
+
+        direct_impact_score = min(
+            direct_count * 10, 20
         )
+
+        # Transitive impact using BFS
+        visited = set(direct_dependents)
+        queue = deque(direct_dependents)
+
+        while queue:
+
+            current = queue.popleft()
+
+            for dependent in reverse_graph.get(current, set()):
+
+                if dependent != file and dependent not in visited:
+
+                    visited.add(dependent)
+                    queue.append(dependent)
+
+        transitive_count = len(visited - direct_dependents)
+
+        transitive_impact_score = min(
+            transitive_count * 5, 20
+        )
+
+        impact_score = (
+            direct_impact_score + transitive_impact_score
+        )
+
+        # Dependency coupling
+        dependency_count = len(graph.get(file, set()))
 
         dependency_score = min(
-            len(dependencies.get(file, [])) * 10,
-            30
+            dependency_count * 5, 30
         )
 
-        centrality_score = min(
-            total_dependencies * 2, 30
+        # Degree centrality
+        connected_count = (
+            len(graph.get(file, set()))
+            + len(reverse_graph.get(file, set()))
         )
 
+        if total_modules > 1:
+
+            centrality = connected_count / (
+                2 * (total_modules - 1)
+            )
+
+        else:
+            centrality = 0
+
+        centrality_score = round(
+            centrality * 30
+        )
+
+        # Final risk score
         risk_score = min(
-            impact_score + dependency_score + centrality_score,
+            impact_score
+            + dependency_score
+            + centrality_score,
             100
         )
 
@@ -42,12 +118,31 @@ def calculate_risk(impacted_files, dependencies=None):
             risk_level = "Low"
 
         risk_results.append({
+
             "file": file,
+
             "risk_score": risk_score,
+
             "risk_level": risk_level,
+
             "impact_score": impact_score,
+
+            "direct_impact_score": direct_impact_score,
+
+            "transitive_impact_score": transitive_impact_score,
+
             "dependency_score": dependency_score,
-            "centrality_score": centrality_score
+
+            "centrality_score": centrality_score,
+
+            "direct_dependents": direct_count,
+
+            "transitive_dependents": transitive_count,
+
+            "dependency_count": dependency_count,
+
+            "degree_centrality": round(centrality, 3)
+
         })
 
     return risk_results
