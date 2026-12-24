@@ -8,6 +8,7 @@ from analyzer.change_impact import analyze_change_impact
 from risk_engine.risk_calculator import calculate_risk
 from core.testing_priority import calculate_testing_priority
 from dashboard.graph_visualizer import create_dependency_graph
+from dashboard.research_dashboard import show_research_dashboard
 
 
 st.set_page_config(
@@ -84,20 +85,11 @@ total_folders = len([
 
 col1, col2, col3 = st.columns(3)
 
-col1.metric(
-    "Total Python Files",
-    total_files
-)
+col1.metric("Total Python Files", total_files)
 
-col2.metric(
-    "Total Project Folders",
-    total_folders
-)
+col2.metric("Total Project Folders", total_folders)
 
-col3.metric(
-    "Project Status",
-    "Ready"
-)
+col3.metric("Project Status", "Ready")
 
 st.info(
     "TraceMap is ready to analyze software changes "
@@ -154,9 +146,7 @@ if uploaded_file is not None:
 
     else:
 
-        st.error(
-            result["message"]
-        )
+        st.error(result["message"])
 
 
 st.divider()
@@ -172,9 +162,7 @@ if st.button("Scan TraceMap Project"):
         project_path
     )
 
-    st.success(
-        "Project Scan Completed!"
-    )
+    st.success("Project Scan Completed!")
 
     total_dependencies = sum(
         len(imports)
@@ -190,10 +178,7 @@ if st.button("Scan TraceMap Project"):
 
     for file_name in dependencies:
 
-        st.write(
-            "📄",
-            file_name
-        )
+        st.write("📄", file_name)
 
     st.subheader("File Dependencies")
 
@@ -201,14 +186,9 @@ if st.button("Scan TraceMap Project"):
 
         st.write(f"**{file_name}**")
 
-        st.write(
-            "Imports:",
-            imports
-        )
+        st.write("Imports:", imports)
 
-    st.subheader(
-        "📊 Software Dependency Graph"
-    )
+    st.subheader("📊 Software Dependency Graph")
 
     graph_figure = create_dependency_graph(
         dependencies
@@ -223,9 +203,7 @@ if st.button("Scan TraceMap Project"):
 
     else:
 
-        st.info(
-            "No dependencies found to display."
-        )
+        st.info("No dependencies found to display.")
 
 
 st.divider()
@@ -249,22 +227,15 @@ if all_python_files:
             changed_file
         )
 
-        st.subheader(
-            "Impact Analysis Results"
-        )
+        st.subheader("Impact Analysis Results")
 
         if impacted_files:
 
-            st.warning(
-                "Affected files found!"
-            )
+            st.warning("Affected files found!")
 
             for file in impacted_files:
 
-                st.write(
-                    "⚠️",
-                    file
-                )
+                st.write("⚠️", file)
 
             # DEPENDENCY ANALYSIS
 
@@ -299,9 +270,7 @@ if all_python_files:
 
             # OVERALL RISK ANALYSIS
 
-            st.subheader(
-                "⚠️ Risk Analysis"
-            )
+            st.subheader("⚠️ Risk Analysis")
 
             if risk_results:
 
@@ -367,9 +336,7 @@ if all_python_files:
                         f"Risk Level: {item['risk_level']}"
                     )
 
-                    st.write(
-                        "**Impact Analysis**"
-                    )
+                    st.write("**Impact Analysis**")
 
                     st.write(
                         f"Direct Impact Score: "
@@ -386,9 +353,7 @@ if all_python_files:
                         f"{item['impact_score']}/40"
                     )
 
-                    st.write(
-                        "**Dependency Analysis**"
-                    )
+                    st.write("**Dependency Analysis**")
 
                     st.write(
                         f"Dependency Coupling Score: "
@@ -400,9 +365,7 @@ if all_python_files:
                         f"{item['dependency_count']}"
                     )
 
-                    st.write(
-                        "**Network Analysis**"
-                    )
+                    st.write("**Network Analysis**")
 
                     st.write(
                         f"Centrality Score: "
@@ -426,43 +389,44 @@ if all_python_files:
 
                     st.divider()
 
-            # TESTING PRIORITY
+                # TESTING PRIORITY
 
-            priority_list = calculate_testing_priority(
-                risk_results
-            )
-
-            st.subheader(
-                "🧪 Testing Priority"
-            )
-
-            for item in priority_list:
-
-                st.write(
-                    "📌 File:",
-                    item["file"]
+                priority_list = calculate_testing_priority(
+                    risk_results
                 )
 
-                st.write(
-                    "Risk Score:",
-                    item["risk_score"]
-                )
+                st.subheader("🧪 Testing Priority")
 
-                st.warning(
-                    item["priority"]
+                for item in priority_list:
+
+                    st.write(
+                        "📌 File:",
+                        item["file"]
+                    )
+
+                    st.write(
+                        "Risk Score:",
+                        item["risk_score"]
+                    )
+
+                    st.warning(item["priority"])
+
+                # RESEARCH RESULTS DASHBOARD
+
+                st.divider()
+
+                show_research_dashboard(
+                    risk_results,
+                    priority_list
                 )
 
         else:
 
-            st.success(
-                "No dependent files found."
-            )
+            st.success("No dependent files found.")
 
 else:
 
-    st.info(
-        "No Python files found in the project."
-    )
+    st.info("No Python files found in the project.")
 
 
 st.divider()
