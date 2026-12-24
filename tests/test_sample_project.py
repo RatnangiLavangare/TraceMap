@@ -1,3 +1,4 @@
+
 import os
 import unittest
 
@@ -26,6 +27,38 @@ class TestSampleProject(unittest.TestCase):
             "sample_project.order",
             "sample_project.shipping",
             "sample_project.audit"
+        }
+
+        self.assertEqual(set(impacted), expected)
+
+    def test_invoice_file_impact(self):
+
+        impacted = analyze_change_impact(
+            PROJECT_PATH,
+            "sample_project/invoice.py"
+        )
+
+        expected = {
+            "sample_project.report",
+            "sample_project.payment",
+            "sample_project.notification",
+            "sample_project.order",
+            "sample_project.shipping",
+            "sample_project.audit"
+        }
+
+        self.assertEqual(set(impacted), expected)
+
+    def test_report_file_impact(self):
+
+        impacted = analyze_change_impact(
+            PROJECT_PATH,
+            "sample_project/report.py"
+        )
+
+        expected = {
+            "sample_project.payment",
+            "sample_project.notification"
         }
 
         self.assertEqual(set(impacted), expected)
