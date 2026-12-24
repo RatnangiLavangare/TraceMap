@@ -12,6 +12,7 @@ class TestScalability(unittest.TestCase):
     def test_project_scalability(self):
 
         project_sizes = [10, 50, 100]
+        number_of_runs = 10
 
         print("\nTraceMap Scalability Evaluation:")
 
@@ -53,29 +54,56 @@ class TestScalability(unittest.TestCase):
                                 f"    return module_{i - 1}\n"
                             )
 
-                # Measure execution time
-                start_time = time.perf_counter()
+                execution_times = []
 
-                impacted = analyze_change_impact(
-                    project_path,
-                    "module_0.py"
+                # Run analysis 10 times
+                for run in range(number_of_runs):
+
+                    start_time = time.perf_counter()
+
+                    impacted = analyze_change_impact(
+                        project_path,
+                        "module_0.py"
+                    )
+
+                    end_time = time.perf_counter()
+
+                    execution_times.append(
+                        end_time - start_time
+                    )
+
+                    self.assertEqual(
+                        len(impacted),
+                        size - 1
+                    )
+
+                average_time = (
+                    sum(execution_times) / number_of_runs
                 )
 
-                end_time = time.perf_counter()
+                minimum_time = min(execution_times)
 
-                execution_time = end_time - start_time
+                maximum_time = max(execution_times)
 
                 print("\nProject Size:", size, "files")
                 print("Impacted Files:", len(impacted))
+
                 print(
-                    "Execution Time:",
-                    round(execution_time, 6),
+                    "Average Execution Time:",
+                    round(average_time, 6),
                     "seconds"
                 )
 
-                self.assertEqual(
-                    len(impacted),
-                    size - 1
+                print(
+                    "Minimum Execution Time:",
+                    round(minimum_time, 6),
+                    "seconds"
+                )
+
+                print(
+                    "Maximum Execution Time:",
+                    round(maximum_time, 6),
+                    "seconds"
                 )
 
 
