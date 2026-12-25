@@ -1,6 +1,14 @@
 
+import os
+import sys
 import time
 import statistics
+from collections import deque
+
+sys.path.insert(
+    0,
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 
 from risk_engine.risk_calculator import calculate_risk
 from core.testing_priority import calculate_testing_priority
@@ -22,17 +30,18 @@ def find_impacted_files(dependencies, changed_file):
 
     impacted = []
     visited = {changed_file}
-    queue = [changed_file]
+    queue = deque([changed_file])
 
     while queue:
 
-        current = queue.pop(0)
+        current = queue.popleft()
 
         for dependent in sorted(
             reverse_dependencies.get(current, set())
         ):
 
             if dependent not in visited:
+
                 visited.add(dependent)
                 impacted.append(dependent)
                 queue.append(dependent)
@@ -45,21 +54,27 @@ def baseline_ranking(impacted, reverse_dependencies):
     return sorted(
         impacted,
         key=lambda module: (
-            len(reverse_dependencies.get(module, set())),
+            -len(reverse_dependencies.get(module, set())),
             module
-        ),
-        reverse=True
+        )
     )
 
 
-def calculate_ranking_metrics(ranking, expected_important_files):
+def calculate_ranking_metrics(
+    ranking,
+    expected_important_files
+):
 
     expected = set(expected_important_files)
 
     if not expected:
+
         return {
             "top_1_accuracy": 0,
-            "top_3_recall": 0,
+            "precision_at_3": 0,
+            "recall_at_3": 0,
+            "f1_score_at_3": 0,
+            "mrr": 0,
             "average_rank": 0
         }
 
@@ -67,26 +82,60 @@ def calculate_ranking_metrics(ranking, expected_important_files):
         1.0 if ranking and ranking[0] in expected else 0.0
     )
 
-    top_3 = set(ranking[:3])
+    top_3 = ranking[:3]
 
-    top_3_recall = len(
-        top_3 & expected
-    ) / len(expected)
+    relevant_in_top_3 = len(
+        set(top_3) & expected
+    )
+
+    precision_at_3 = (
+        relevant_in_top_3 / 3
+    )
+
+    recall_at_3 = (
+        relevant_in_top_3 / len(expected)
+    )
+
+    if precision_at_3 + recall_at_3:
+
+        f1_score_at_3 = (
+            2 * precision_at_3 * recall_at_3
+            / (precision_at_3 + recall_at_3)
+        )
+
+    else:
+
+        f1_score_at_3 = 0
+
+    reciprocal_rank = 0
+
+    for position, file in enumerate(ranking, start=1):
+
+        if file in expected:
+
+            reciprocal_rank = 1 / position
+            break
 
     ranks = []
 
     for file in expected:
 
         if file in ranking:
+
             ranks.append(ranking.index(file) + 1)
+
         else:
+
             ranks.append(len(ranking) + 1)
 
-    average_rank = sum(ranks) / len(ranks)
+    average_rank = statistics.mean(ranks)
 
     return {
         "top_1_accuracy": round(top_1_accuracy, 3),
-        "top_3_recall": round(top_3_recall, 3),
+        "precision_at_3": round(precision_at_3, 3),
+        "recall_at_3": round(recall_at_3, 3),
+        "f1_score_at_3": round(f1_score_at_3, 3),
+        "mrr": round(reciprocal_rank, 3),
         "average_rank": round(average_rank, 3)
     }
 
@@ -98,14 +147,10 @@ def evaluate_scenario(
     expected_important_files
 ):
 
-    # Find impacted files
-
     impacted, reverse_dependencies = find_impacted_files(
         dependencies,
         changed_file
     )
-
-    # Evaluation settings
 
     number_of_runs = 30
     iterations_per_run = 100
@@ -113,7 +158,7 @@ def evaluate_scenario(
     baseline_times = []
     tracemap_times = []
 
-    # Warm-up runs
+    # Warm-up
 
     for _ in range(5):
 
@@ -129,11 +174,9 @@ def evaluate_scenario(
 
         calculate_testing_priority(risk_results)
 
-    # Repeated execution time evaluation
+    # Repeated execution measurements
 
     for _ in range(number_of_runs):
-
-        # Baseline timing
 
         baseline_start = time.perf_counter()
 
@@ -151,8 +194,6 @@ def evaluate_scenario(
         baseline_times.append(
             baseline_elapsed / iterations_per_run
         )
-
-        # TraceMap timing
 
         tracemap_start = time.perf_counter()
 
@@ -175,7 +216,7 @@ def evaluate_scenario(
             tracemap_elapsed / iterations_per_run
         )
 
-    # Calculate average and median execution time
+    # Timing statistics
 
     baseline_mean = statistics.mean(baseline_times)
     baseline_median = statistics.median(baseline_times)
@@ -204,7 +245,7 @@ def evaluate_scenario(
         for item in tracemap_result
     ]
 
-    # Calculate ranking metrics
+    # Ranking metrics
 
     baseline_metrics = calculate_ranking_metrics(
         baseline_result,
@@ -217,6 +258,7 @@ def evaluate_scenario(
     )
 
     return {
+
         "scenario": scenario_name,
         "changed_file": changed_file,
         "impacted_files": len(impacted),
@@ -232,6 +274,7 @@ def evaluate_scenario(
 
         "tracemap_mean_time": tracemap_mean,
         "tracemap_median_time": tracemap_median
+
     }
 
 
@@ -243,6 +286,7 @@ def run_experiments():
             "name": "Core Dependency Scenario",
 
             "dependencies": {
+
                 "core": [],
                 "auth": ["core"],
                 "payment": ["core"],
@@ -250,11 +294,11 @@ def run_experiments():
                 "report": ["core", "invoice"],
                 "notification": ["core"],
                 "audit": ["core", "payment"]
+
             },
 
             "changed_file": "core",
 
-            # Synthetic, manually assigned evaluation labels.
             "expected_important_files": [
                 "payment",
                 "invoice",
@@ -266,6 +310,7 @@ def run_experiments():
             "name": "Database Dependency Scenario",
 
             "dependencies": {
+
                 "database": [],
                 "auth": ["database"],
                 "profile": ["database"],
@@ -273,11 +318,11 @@ def run_experiments():
                 "billing": ["database", "session"],
                 "analytics": ["database", "billing"],
                 "logging": ["database"]
+
             },
 
             "changed_file": "database",
 
-            # Synthetic, manually assigned evaluation labels.
             "expected_important_files": [
                 "billing",
                 "analytics",
@@ -290,7 +335,7 @@ def run_experiments():
     results = []
 
     print("\nTRACEMAP EXPERIMENTAL EVALUATION")
-    print("=" * 60)
+    print("=" * 65)
 
     print("Repeated Runs:", 30)
     print("Iterations Per Run:", 100)
@@ -330,33 +375,45 @@ def run_experiments():
         print("\nTraceMap Metrics:")
         print(result["tracemap_metrics"])
 
-        print("\nExecution Time (Average per operation):")
+        print("\nExecution Time (per operation):")
 
         print(
             "Baseline Mean:",
-            round(result["baseline_mean_time"] * 1_000_000, 3),
+            round(
+                result["baseline_mean_time"] * 1_000_000,
+                3
+            ),
             "microseconds"
         )
 
         print(
             "Baseline Median:",
-            round(result["baseline_median_time"] * 1_000_000, 3),
+            round(
+                result["baseline_median_time"] * 1_000_000,
+                3
+            ),
             "microseconds"
         )
 
         print(
             "TraceMap Mean:",
-            round(result["tracemap_mean_time"] * 1_000_000, 3),
+            round(
+                result["tracemap_mean_time"] * 1_000_000,
+                3
+            ),
             "microseconds"
         )
 
         print(
             "TraceMap Median:",
-            round(result["tracemap_median_time"] * 1_000_000, 3),
+            round(
+                result["tracemap_median_time"] * 1_000_000,
+                3
+            ),
             "microseconds"
         )
 
-        print("-" * 60)
+        print("-" * 65)
 
     return results
 
