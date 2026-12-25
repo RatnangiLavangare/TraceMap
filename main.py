@@ -1,4 +1,3 @@
-
 import streamlit as st
 import os
 import pandas as pd
@@ -10,14 +9,13 @@ from risk_engine.risk_calculator import calculate_risk
 from core.testing_priority import calculate_testing_priority
 from dashboard.graph_visualizer import create_dependency_graph
 from dashboard.research_dashboard import show_research_dashboard
-
+from evaluation.real_world_evaluation import show_real_world_evaluation
 
 st.set_page_config(
     page_title="TraceMap",
     page_icon="🔍",
     layout="wide"
 )
-
 
 # APPLICATION HEADER
 
@@ -33,7 +31,6 @@ st.write(
 )
 
 st.divider()
-
 
 # PROJECT MONITORING DASHBOARD
 
@@ -67,7 +64,6 @@ for root, dirs, files in os.walk(project_path):
 
             all_python_files.append(relative_path)
 
-
 all_python_files.sort()
 
 total_files = len(all_python_files)
@@ -84,7 +80,6 @@ total_folders = len([
     ]
 ])
 
-
 col1, col2, col3 = st.columns(3)
 
 col1.metric("Total Python Files", total_files)
@@ -97,7 +92,6 @@ st.info(
 )
 
 st.divider()
-
 
 # FILE SCANNER
 
@@ -148,9 +142,7 @@ if uploaded_file is not None:
 
         st.error(result["message"])
 
-
 st.divider()
-
 
 # DEPENDENCY ANALYSIS
 
@@ -203,9 +195,7 @@ if st.button("Scan TraceMap Project"):
 
         st.info("No dependencies found to display.")
 
-
 st.divider()
-
 
 # CHANGE IMPACT ANALYSIS
 
@@ -408,7 +398,6 @@ else:
 
     st.info("No Python files found in the project.")
 
-
 # SCALABILITY EVALUATION DASHBOARD
 
 st.divider()
@@ -492,6 +481,11 @@ else:
         "Run the scalability evaluation script first."
     )
 
+# REAL-WORLD EVALUATION DASHBOARD
+
+st.divider()
+
+show_real_world_evaluation()
 
 # APPLICATION FOOTER
 
