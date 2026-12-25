@@ -1,6 +1,7 @@
 
 import streamlit as st
 import os
+import pandas as pd
 
 from analyzer.file_scanner import scan_python_file
 from analyzer.dependency_analyzer import analyze_dependencies
@@ -45,7 +46,8 @@ all_python_files = []
 for root, dirs, files in os.walk(project_path):
 
     dirs[:] = [
-        folder for folder in dirs
+        folder
+        for folder in dirs
         if folder not in [
             ".venv",
             "__pycache__",
@@ -86,9 +88,7 @@ total_folders = len([
 col1, col2, col3 = st.columns(3)
 
 col1.metric("Total Python Files", total_files)
-
 col2.metric("Total Project Folders", total_folders)
-
 col3.metric("Project Status", "Ready")
 
 st.info(
@@ -177,7 +177,6 @@ if st.button("Scan TraceMap Project"):
     st.subheader("Python Files Found")
 
     for file_name in dependencies:
-
         st.write("📄", file_name)
 
     st.subheader("File Dependencies")
@@ -185,7 +184,6 @@ if st.button("Scan TraceMap Project"):
     for file_name, imports in dependencies.items():
 
         st.write(f"**{file_name}**")
-
         st.write("Imports:", imports)
 
     st.subheader("📊 Software Dependency Graph")
@@ -234,23 +232,16 @@ if all_python_files:
             st.warning("Affected files found!")
 
             for file in impacted_files:
-
                 st.write("⚠️", file)
-
-            # DEPENDENCY ANALYSIS
 
             dependencies = analyze_dependencies(
                 project_path
             )
 
-            # RISK CALCULATION
-
             risk_results = calculate_risk(
                 impacted_files,
                 dependencies
             )
-
-            # RISK-BASED DEPENDENCY GRAPH
 
             st.subheader(
                 "📊 Risk-Based Dependency Graph"
@@ -267,8 +258,6 @@ if all_python_files:
                     risk_graph,
                     use_container_width=True
                 )
-
-            # OVERALL RISK ANALYSIS
 
             st.subheader("⚠️ Risk Analysis")
 
@@ -287,15 +276,12 @@ if all_python_files:
                 )
 
                 if max_score >= 70:
-
                     overall_level = "High"
 
                 elif max_score >= 40:
-
                     overall_level = "Medium"
 
                 else:
-
                     overall_level = "Low"
 
                 col1, col2, col3 = st.columns(3)
@@ -314,8 +300,6 @@ if all_python_files:
                     "Total Impacted Files",
                     len(risk_results)
                 )
-
-                # DETAILED RISK SCORE BREAKDOWN
 
                 st.subheader(
                     "📈 Risk Score Breakdown"
@@ -389,8 +373,6 @@ if all_python_files:
 
                     st.divider()
 
-                # TESTING PRIORITY
-
                 priority_list = calculate_testing_priority(
                     risk_results
                 )
@@ -411,8 +393,6 @@ if all_python_files:
 
                     st.warning(item["priority"])
 
-                # RESEARCH RESULTS DASHBOARD
-
                 st.divider()
 
                 show_research_dashboard(
@@ -429,10 +409,93 @@ else:
     st.info("No Python files found in the project.")
 
 
+# SCALABILITY EVALUATION DASHBOARD
+
 st.divider()
+
+st.header("📈 Scalability Evaluation")
+
+st.write(
+    "Analyze TraceMap execution time "
+    "with increasing project size."
+)
+
+evaluation_dir = os.path.join(
+    project_path,
+    "evaluation"
+)
+
+csv_path = os.path.join(
+    evaluation_dir,
+    "scalability_results.csv"
+)
+
+graph_path = os.path.join(
+    evaluation_dir,
+    "scalability_graph.png"
+)
+
+if os.path.exists(csv_path):
+
+    try:
+
+        scalability_df = pd.read_csv(csv_path)
+
+        st.subheader("Project Scalability Results")
+
+        st.dataframe(
+            scalability_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        if (
+            "Project Size" in scalability_df.columns
+            and "Average Execution Time" in scalability_df.columns
+        ):
+
+            st.subheader(
+                "Execution Time vs Project Size"
+            )
+
+            st.line_chart(
+                scalability_df,
+                x="Project Size",
+                y="Average Execution Time"
+            )
+
+        if os.path.exists(graph_path):
+
+            st.subheader(
+                "Scalability Evaluation Graph"
+            )
+
+            st.image(
+                graph_path,
+                use_container_width=True
+            )
+
+        st.success(
+            "Actual scalability evaluation results loaded successfully."
+        )
+
+    except Exception as error:
+
+        st.error(
+            f"Unable to load scalability results: {error}"
+        )
+
+else:
+
+    st.warning(
+        "Scalability results not found. "
+        "Run the scalability evaluation script first."
+    )
 
 
 # APPLICATION FOOTER
+
+st.divider()
 
 st.caption(
     "TraceMap | Dynamic Software Change Impact "
