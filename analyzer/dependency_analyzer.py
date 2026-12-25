@@ -28,9 +28,17 @@ def get_module_name(file_path, project_path):
     return module_name
 
 
-def resolve_relative_import(module_name, level, imported_module):
+def resolve_relative_import(
+    module_name,
+    level,
+    imported_module,
+    is_init_file=False
+):
 
-    package_parts = module_name.split(".")[:-1]
+    if is_init_file:
+        package_parts = module_name.split(".")
+    else:
+        package_parts = module_name.split(".")[:-1]
 
     if level > 1:
         package_parts = package_parts[:-(level - 1)]
@@ -44,6 +52,10 @@ def resolve_relative_import(module_name, level, imported_module):
 def extract_imports(file_path, module_name):
 
     imports = []
+
+    is_init_file = (
+        os.path.basename(file_path) == "__init__.py"
+    )
 
     try:
 
@@ -73,14 +85,17 @@ def extract_imports(file_path, module_name):
                     imported_module = resolve_relative_import(
                         module_name,
                         node.level,
-                        imported_module
+                        imported_module,
+                        is_init_file
                     )
 
+                # Add the base package/module.
                 if imported_module:
 
                     if imported_module not in imports:
                         imports.append(imported_module)
 
+                # Also add possible imported submodules.
                 for item in node.names:
 
                     if item.name == "*":
@@ -92,8 +107,11 @@ def extract_imports(file_path, module_name):
                             imported_module + "." + item.name
                         )
 
-                        if full_import not in imports:
-                            imports.append(full_import)
+                    else:
+                        full_import = item.name
+
+                    if full_import not in imports:
+                        imports.append(full_import)
 
     except (SyntaxError, UnicodeDecodeError, OSError):
         return []

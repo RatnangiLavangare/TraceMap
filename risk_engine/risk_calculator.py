@@ -2,13 +2,34 @@
 from collections import deque
 
 
+def resolve_internal_dependency(imported, modules):
+
+    matching_modules = [
+        module
+        for module in modules
+        if (
+            imported == module
+            or imported.startswith(module + ".")
+        )
+    ]
+
+    if not matching_modules:
+        return None
+
+    # Select the most specific matching module.
+    return max(
+        matching_modules,
+        key=len
+    )
+
+
 def calculate_risk(impacted_files, dependencies=None):
 
     dependencies = dependencies or {}
 
     modules = set(dependencies.keys())
 
-    # Build dependency graph
+    # Build dependency graph.
     graph = {
         module: set()
         for module in modules
@@ -23,16 +44,15 @@ def calculate_risk(impacted_files, dependencies=None):
 
         for imported in imports:
 
-            for target in modules:
+            target = resolve_internal_dependency(
+                imported,
+                modules
+            )
 
-                if (
-                    imported == target
-                    or imported.startswith(target + ".")
-                ):
+            if target and target != module:
 
-                    if module != target:
-                        graph[module].add(target)
-                        reverse_graph[target].add(module)
+                graph[module].add(target)
+                reverse_graph[target].add(module)
 
     risk_results = []
 
@@ -40,16 +60,23 @@ def calculate_risk(impacted_files, dependencies=None):
 
     for file in impacted_files:
 
-        # Direct impact
-        direct_dependents = reverse_graph.get(file, set())
+        if file not in modules:
+            continue
+
+        # Direct impact.
+        direct_dependents = reverse_graph.get(
+            file,
+            set()
+        )
 
         direct_count = len(direct_dependents)
 
         direct_impact_score = min(
-            direct_count * 10, 20
+            direct_count * 10,
+            20
         )
 
-        # Transitive impact using BFS
+        # Transitive impact using BFS.
         visited = set(direct_dependents)
         queue = deque(direct_dependents)
 
@@ -57,31 +84,44 @@ def calculate_risk(impacted_files, dependencies=None):
 
             current = queue.popleft()
 
-            for dependent in reverse_graph.get(current, set()):
+            for dependent in reverse_graph.get(
+                current,
+                set()
+            ):
 
-                if dependent != file and dependent not in visited:
+                if (
+                    dependent != file
+                    and dependent not in visited
+                ):
 
                     visited.add(dependent)
                     queue.append(dependent)
 
-        transitive_count = len(visited - direct_dependents)
+        transitive_count = len(
+            visited - direct_dependents
+        )
 
         transitive_impact_score = min(
-            transitive_count * 5, 20
+            transitive_count * 5,
+            20
         )
 
         impact_score = (
-            direct_impact_score + transitive_impact_score
+            direct_impact_score
+            + transitive_impact_score
         )
 
-        # Dependency coupling
-        dependency_count = len(graph.get(file, set()))
+        # Dependency coupling.
+        dependency_count = len(
+            graph.get(file, set())
+        )
 
         dependency_score = min(
-            dependency_count * 5, 30
+            dependency_count * 5,
+            30
         )
 
-        # Degree centrality
+        # Degree centrality.
         connected_count = (
             len(graph.get(file, set()))
             + len(reverse_graph.get(file, set()))
@@ -100,7 +140,7 @@ def calculate_risk(impacted_files, dependencies=None):
             centrality * 30
         )
 
-        # Final risk score
+        # Final risk score.
         risk_score = min(
             impact_score
             + dependency_score
@@ -141,7 +181,10 @@ def calculate_risk(impacted_files, dependencies=None):
 
             "dependency_count": dependency_count,
 
-            "degree_centrality": round(centrality, 3)
+            "degree_centrality": round(
+                centrality,
+                3
+            )
 
         })
 
