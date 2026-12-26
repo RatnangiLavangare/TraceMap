@@ -7,22 +7,22 @@ import zipfile
 import shutil
 import pandas as pd
 
-from analyzer.file_scanner import scan_python_file
 from analyzer.dependency_analyzer import analyze_dependencies
 from analyzer.change_impact import analyze_change_impact
 from risk_engine.risk_calculator import calculate_risk
 from core.testing_priority import calculate_testing_priority
 from dashboard.graph_visualizer import create_dependency_graph
-from dashboard.research_dashboard import show_research_dashboard
-
-from evaluation.real_world_evaluation import show_real_world_evaluation
-from evaluation.test_selection_dashboard import show_test_selection_dashboard
-from evaluation.mutation_evaluation import show_mutation_dashboard
 
 
 # --------------------------------------------------
-# HELPER FUNCTIONS
+# APPLICATION CONFIGURATION
 # --------------------------------------------------
+
+st.set_page_config(
+    page_title="TraceMap",
+    page_icon="🔍",
+    layout="wide"
+)
 
 EXCLUDED_DIRS = {
     ".venv",
@@ -35,6 +35,10 @@ EXCLUDED_DIRS = {
 }
 
 
+# --------------------------------------------------
+# HELPER FUNCTIONS
+# --------------------------------------------------
+
 def get_python_files(project_folder):
 
     python_files = []
@@ -42,8 +46,7 @@ def get_python_files(project_folder):
     for root, dirs, files in os.walk(project_folder):
 
         dirs[:] = [
-            folder
-            for folder in dirs
+            folder for folder in dirs
             if folder not in EXCLUDED_DIRS
         ]
 
@@ -73,9 +76,7 @@ def extract_uploaded_project(uploaded_file):
 
         file_name = uploaded_file.name.lower()
 
-        # ------------------------------------------
         # SINGLE PYTHON FILE
-        # ------------------------------------------
 
         if file_name.endswith(".py"):
 
@@ -89,16 +90,11 @@ def extract_uploaded_project(uploaded_file):
             )
 
             with open(file_path, "wb") as file:
-
-                file.write(
-                    uploaded_file.getvalue()
-                )
+                file.write(uploaded_file.getvalue())
 
             return temp_folder, 1
 
-        # ------------------------------------------
         # ZIP PROJECT
-        # ------------------------------------------
 
         elif file_name.endswith(".zip"):
 
@@ -115,23 +111,18 @@ def extract_uploaded_project(uploaded_file):
                 members = zip_ref.infolist()
 
                 file_members = [
-                    member
-                    for member in members
+                    member for member in members
                     if not member.is_dir()
                 ]
 
                 if not file_members:
-
                     raise ValueError(
                         "The ZIP file is empty."
                     )
 
-                # ----------------------------------
                 # DETECT COMMON ROOT FOLDER
-                # ----------------------------------
 
                 first_parts = []
-
                 has_root_level_file = False
 
                 for member in file_members:
@@ -156,9 +147,7 @@ def extract_uploaded_project(uploaded_file):
 
                     common_root = first_parts[0]
 
-                # ----------------------------------
-                # VALIDATE AND EXTRACT FILES
-                # ----------------------------------
+                # VALIDATE AND EXTRACT
 
                 for member in file_members:
 
@@ -172,6 +161,7 @@ def extract_uploaded_project(uploaded_file):
                         normalized_name.startswith("/")
                         or ".." in parts
                         or (parts and ":" in parts[0])
+                        or not normalized_name
                     ):
 
                         raise ValueError(
@@ -202,10 +192,10 @@ def extract_uploaded_project(uploaded_file):
                             "A file inside ZIP exceeds 200 MB."
                         )
 
-                    # Remove the common extra root folder.
                     if common_root:
 
                         if parts[0] != common_root:
+
                             raise ValueError(
                                 "Invalid ZIP project structure."
                             )
@@ -276,17 +266,6 @@ def extract_uploaded_project(uploaded_file):
 
 
 # --------------------------------------------------
-# PAGE CONFIGURATION
-# --------------------------------------------------
-
-st.set_page_config(
-    page_title="TraceMap",
-    page_icon="🔍",
-    layout="wide"
-)
-
-
-# --------------------------------------------------
 # APPLICATION HEADER
 # --------------------------------------------------
 
@@ -297,81 +276,30 @@ st.subheader(
 )
 
 st.write(
-    "Analyze software changes, identify affected files "
-    "and prioritize testing."
+    "Understand software dependencies, identify affected "
+    "files and prioritize testing after code changes."
 )
 
 st.divider()
 
 
 # --------------------------------------------------
-# PROJECT MONITORING DASHBOARD
+# PROJECT UPLOAD
 # --------------------------------------------------
 
-st.header("📊 Project Monitoring Dashboard")
+st.sidebar.title("📁 Project")
+
+uploaded_file = st.sidebar.file_uploader(
+    "Upload Python Project",
+    type=["py", "zip"],
+    help="Upload a Python file or complete Python project ZIP."
+)
 
 project_path = os.getcwd()
 
-all_python_files = get_python_files(
-    project_path
-)
-
-total_files = len(all_python_files)
-
-total_folders = len([
-    folder
-    for folder in os.listdir(project_path)
-    if os.path.isdir(
-        os.path.join(project_path, folder)
-    )
-    and folder not in EXCLUDED_DIRS
-])
-
-col1, col2, col3 = st.columns(3)
-
-col1.metric(
-    "Total Python Files",
-    total_files
-)
-
-col2.metric(
-    "Total Project Folders",
-    total_folders
-)
-
-col3.metric(
-    "Project Status",
-    "Ready"
-)
-
-st.info(
-    "TraceMap is ready to analyze software changes "
-    "and monitor project dependencies."
-)
-
-st.divider()
-
-
-# --------------------------------------------------
-# PROJECT ANALYSIS - FILE UPLOAD
-# --------------------------------------------------
-
-st.header("📁 Project Analysis")
-
-st.write(
-    "Upload a single Python file or a ZIP file "
-    "containing your complete Python project."
-)
-
-uploaded_file = st.file_uploader(
-    "Upload a Python File or Project ZIP",
-    type=["py", "zip"],
-    help="Supported formats: .py and .zip."
-)
-
 analysis_project_path = project_path
-uploaded_python_count = 0
 is_uploaded_project = False
+uploaded_python_count = 0
 
 if uploaded_file is not None:
 
@@ -383,210 +311,217 @@ if uploaded_file is not None:
 
         is_uploaded_project = True
 
-        st.success(
-            f"Project uploaded successfully: {uploaded_file.name}"
+        st.sidebar.success(
+            "Project uploaded successfully!"
         )
 
-        st.metric(
-            "Python Files in Uploaded Project",
+        st.sidebar.metric(
+            "Python Files",
             uploaded_python_count
         )
 
-        uploaded_python_files = get_python_files(
-            analysis_project_path
-        )
-
-        st.subheader("Uploaded Project Files")
-
-        for file_name in uploaded_python_files:
-
-            st.write("📄", file_name)
-
-        if uploaded_file.name.lower().endswith(".py"):
-
-            result = scan_python_file(
-                uploaded_file.getvalue()
-            )
-
-            if result["status"] == "Success":
-
-                st.subheader("File Scan Results")
-
-                col1, col2 = st.columns(2)
-
-                col1.metric(
-                    "Total Functions",
-                    result["total_functions"]
-                )
-
-                col2.metric(
-                    "Total Imports",
-                    result["total_imports"]
-                )
-
-                st.write(
-                    "Functions Found:",
-                    result["functions"]
-                )
-
-                st.write(
-                    "Imports Found:",
-                    result["imports"]
-                )
-
-            else:
-
-                st.error(
-                    result["message"]
-                )
-
-    except zipfile.BadZipFile:
-
-        st.error(
-            "Invalid ZIP file. Please upload a valid Python project ZIP."
-        )
-
-        analysis_project_path = project_path
-        is_uploaded_project = False
-
     except Exception as error:
 
-        st.error(
-            f"Unable to process uploaded project: {error}"
+        st.sidebar.error(
+            f"Upload failed: {error}"
         )
 
         analysis_project_path = project_path
         is_uploaded_project = False
 
-else:
-
-    st.info(
-        "Upload a .py file or .zip project to analyze your own code. "
-        "Without an upload, TraceMap uses its current project folder."
-    )
-
-
-# --------------------------------------------------
-# ANALYSIS PROJECT FILE LIST
-# --------------------------------------------------
 
 project_python_files = get_python_files(
     analysis_project_path
 )
 
-st.divider()
+if not project_python_files:
+
+    st.warning(
+        "No Python files found. Please upload a valid Python project."
+    )
+
+    st.stop()
+
+
+# --------------------------------------------------
+# PROJECT OVERVIEW
+# --------------------------------------------------
+
+overview_tab, dependency_tab, impact_tab = st.tabs([
+    "🏠 Project Overview",
+    "🔗 Dependencies",
+    "🔍 Change Impact"
+])
+
+
+with overview_tab:
+
+    st.header("Project Overview")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Python Modules",
+        len(project_python_files)
+    )
+
+    col2.metric(
+        "Project Type",
+        "Uploaded Project" if is_uploaded_project
+        else "Local Project"
+    )
+
+    col3.metric(
+        "Project Status",
+        "Ready"
+    )
+
+    st.divider()
+
+    st.subheader("Project Files")
+
+    for file_name in project_python_files:
+
+        st.write("📄", file_name)
+
+    st.info(
+        "Select the Dependencies tab to analyze the "
+        "relationships between project files."
+    )
 
 
 # --------------------------------------------------
 # DEPENDENCY ANALYSIS
 # --------------------------------------------------
 
-st.header("🔗 Dependency Analysis")
+with dependency_tab:
 
-if st.button(
-    "Scan Uploaded Project" if is_uploaded_project
-    else "Scan TraceMap Project"
-):
+    st.header("Dependency Analysis")
 
-    dependencies = analyze_dependencies(
-        analysis_project_path
+    st.write(
+        "Discover how Python modules depend on each other."
     )
 
-    st.success(
-        "Project Scan Completed!"
+    if st.button(
+        "Scan Project",
+        type="primary",
+        key="scan_project"
+    ):
+
+        with st.spinner(
+            "Analyzing project dependencies..."
+        ):
+
+            dependencies = analyze_dependencies(
+                analysis_project_path
+            )
+
+            st.session_state["dependencies"] = dependencies
+
+            st.session_state["scanned_project"] = (
+                uploaded_file.name
+                if is_uploaded_project
+                else "local_project"
+            )
+
+    dependencies = st.session_state.get(
+        "dependencies"
     )
 
-    total_dependencies = sum(
-        len(imports)
-        for imports in dependencies.values()
-    )
+    if dependencies is not None:
 
-    col1, col2 = st.columns(2)
-
-    col1.metric(
-        "Python Modules",
-        len(dependencies)
-    )
-
-    col2.metric(
-        "Total Dependencies",
-        total_dependencies
-    )
-
-    st.subheader("Python Files Found")
-
-    for file_name in dependencies:
-
-        st.write("📄", file_name)
-
-    st.subheader("File Dependencies")
-
-    for file_name, imports in dependencies.items():
-
-        st.write(f"**{file_name}**")
-
-        st.write(
-            "Imports:",
-            imports
+        total_dependencies = sum(
+            len(imports)
+            for imports in dependencies.values()
         )
 
-    st.subheader("📊 Software Dependency Graph")
+        col1, col2 = st.columns(2)
 
-    graph_figure = create_dependency_graph(
-        dependencies
-    )
-
-    if graph_figure:
-
-        st.plotly_chart(
-            graph_figure,
-            use_container_width=True
+        col1.metric(
+            "Python Modules",
+            len(dependencies)
         )
+
+        col2.metric(
+            "Total Dependencies",
+            total_dependencies
+        )
+
+        st.subheader("Module Dependencies")
+
+        for module, imports in dependencies.items():
+
+            with st.expander(module):
+
+                if imports:
+
+                    for imported in imports:
+                        st.write("→", imported)
+
+                else:
+
+                    st.write("No imports found.")
+
+        st.subheader("Software Dependency Graph")
+
+        graph_figure = create_dependency_graph(
+            dependencies
+        )
+
+        if graph_figure:
+
+            st.plotly_chart(
+                graph_figure,
+                use_container_width=True,
+                key="dependency_graph"
+            )
+
+        else:
+
+            st.info(
+                "No dependency relationships available to visualize."
+            )
 
     else:
 
         st.info(
-            "No dependencies found to display."
+            "Click Scan Project to analyze the uploaded project."
         )
-
-
-st.divider()
 
 
 # --------------------------------------------------
 # CHANGE IMPACT ANALYSIS
 # --------------------------------------------------
 
-st.header("🔍 Change Impact Analysis")
+with impact_tab:
 
-if project_python_files:
+    st.header("Change Impact Analysis")
+
+    st.write(
+        "Select a changed file to discover directly and "
+        "indirectly affected modules."
+    )
 
     changed_file = st.selectbox(
-        "Select the file that has been changed:",
+        "Select Changed File",
         project_python_files,
         key="changed_project_file"
     )
 
-    if st.button("Analyze Change Impact"):
+    if st.button(
+        "Analyze Change Impact",
+        type="primary",
+        key="analyze_impact"
+    ):
 
-        impacted_files = analyze_change_impact(
-            analysis_project_path,
-            changed_file
-        )
+        with st.spinner(
+            "Analyzing change impact..."
+        ):
 
-        st.subheader(
-            "Impact Analysis Results"
-        )
-
-        if impacted_files:
-
-            st.warning(
-                "Affected files found!"
+            impacted_files = analyze_change_impact(
+                analysis_project_path,
+                changed_file
             )
-
-            for file in impacted_files:
-
-                st.write("⚠️", file)
 
             dependencies = analyze_dependencies(
                 analysis_project_path
@@ -597,298 +532,163 @@ if project_python_files:
                 dependencies
             )
 
-            st.subheader(
-                "📊 Risk-Based Dependency Graph"
+            priority_list = calculate_testing_priority(
+                risk_results
             )
 
-            risk_graph = create_dependency_graph(
-                dependencies,
-                risk_results=risk_results
+            st.session_state["impact_results"] = {
+                "changed_file": changed_file,
+                "impacted_files": impacted_files,
+                "risk_results": risk_results,
+                "priority_list": priority_list
+            }
+
+    results = st.session_state.get(
+        "impact_results"
+    )
+
+    if results is not None:
+
+        if results["changed_file"] != changed_file:
+
+            st.info(
+                "Select Analyze Change Impact to generate "
+                "results for the newly selected file."
             )
-
-            if risk_graph:
-
-                st.plotly_chart(
-                    risk_graph,
-                    use_container_width=True
-                )
-
-            st.subheader("⚠️ Risk Analysis")
-
-            if risk_results:
-
-                average_score = round(
-                    sum(
-                        item["risk_score"]
-                        for item in risk_results
-                    ) / len(risk_results)
-                )
-
-                max_score = max(
-                    item["risk_score"]
-                    for item in risk_results
-                )
-
-                if max_score >= 70:
-
-                    overall_level = "High"
-
-                elif max_score >= 40:
-
-                    overall_level = "Medium"
-
-                else:
-
-                    overall_level = "Low"
-
-                col1, col2, col3 = st.columns(3)
-
-                col1.metric(
-                    "Average Risk Score",
-                    f"{average_score}/100"
-                )
-
-                col2.metric(
-                    "Overall Risk Level",
-                    overall_level
-                )
-
-                col3.metric(
-                    "Total Impacted Files",
-                    len(risk_results)
-                )
-
-                st.subheader(
-                    "📈 Risk Score Breakdown"
-                )
-
-                for item in risk_results:
-
-                    st.write(
-                        f"**File: {item['file']}**"
-                    )
-
-                    st.metric(
-                        "Final Risk Score",
-                        f"{item['risk_score']}/100"
-                    )
-
-                    st.write(
-                        f"Risk Level: {item['risk_level']}"
-                    )
-
-                    st.write("**Impact Analysis**")
-
-                    st.write(
-                        f"Direct Impact Score: "
-                        f"{item['direct_impact_score']}/20"
-                    )
-
-                    st.write(
-                        f"Transitive Impact Score: "
-                        f"{item['transitive_impact_score']}/20"
-                    )
-
-                    st.write(
-                        f"Total Impact Score: "
-                        f"{item['impact_score']}/40"
-                    )
-
-                    st.write("**Dependency Analysis**")
-
-                    st.write(
-                        f"Dependency Coupling Score: "
-                        f"{item['dependency_score']}/30"
-                    )
-
-                    st.write(
-                        f"Dependency Count: "
-                        f"{item['dependency_count']}"
-                    )
-
-                    st.write("**Network Analysis**")
-
-                    st.write(
-                        f"Centrality Score: "
-                        f"{item['centrality_score']}/30"
-                    )
-
-                    st.write(
-                        f"Degree Centrality: "
-                        f"{item['degree_centrality']}"
-                    )
-
-                    st.write(
-                        f"Direct Dependents: "
-                        f"{item['direct_dependents']}"
-                    )
-
-                    st.write(
-                        f"Transitive Dependents: "
-                        f"{item['transitive_dependents']}"
-                    )
-
-                    st.divider()
-
-                priority_list = calculate_testing_priority(
-                    risk_results
-                )
-
-                st.subheader("🧪 Testing Priority")
-
-                for item in priority_list:
-
-                    st.write(
-                        "📌 File:",
-                        item["file"]
-                    )
-
-                    st.write(
-                        "Risk Score:",
-                        item["risk_score"]
-                    )
-
-                    st.warning(
-                        item["priority"]
-                    )
-
-                st.divider()
-
-                show_research_dashboard(
-                    risk_results,
-                    priority_list
-                )
 
         else:
 
-            st.success(
-                "No dependent files found for the selected file."
-            )
+            impacted_files = results["impacted_files"]
+            risk_results = results["risk_results"]
+            priority_list = results["priority_list"]
 
-else:
-
-    st.info(
-        "No Python files found in the selected project."
-    )
-
-
-# --------------------------------------------------
-# SCALABILITY EVALUATION DASHBOARD
-# --------------------------------------------------
-
-st.divider()
-
-st.header("📈 Scalability Evaluation")
-
-st.write(
-    "Analyze TraceMap execution time "
-    "with increasing project size."
-)
-
-evaluation_dir = os.path.join(
-    project_path,
-    "evaluation"
-)
-
-csv_path = os.path.join(
-    evaluation_dir,
-    "scalability_results.csv"
-)
-
-graph_path = os.path.join(
-    evaluation_dir,
-    "scalability_graph.png"
-)
-
-if os.path.exists(csv_path):
-
-    try:
-
-        scalability_df = pd.read_csv(
-            csv_path
-        )
-
-        st.subheader(
-            "Project Scalability Results"
-        )
-
-        st.dataframe(
-            scalability_df,
-            use_container_width=True,
-            hide_index=True
-        )
-
-        if (
-            "Project Size" in scalability_df.columns
-            and "Average Execution Time" in scalability_df.columns
-        ):
+            st.divider()
 
             st.subheader(
-                "Execution Time vs Project Size"
+                "Impact Analysis Results"
             )
 
-            st.line_chart(
-                scalability_df,
-                x="Project Size",
-                y="Average Execution Time"
-            )
+            if impacted_files:
 
-        if os.path.exists(graph_path):
+                st.warning(
+                    f"{len(impacted_files)} affected files found."
+                )
 
-            st.subheader(
-                "Scalability Evaluation Graph"
-            )
+                for file in impacted_files:
 
-            st.image(
-                graph_path,
-                use_container_width=True
-            )
+                    st.write("⚠️", file)
 
-        st.success(
-            "Actual scalability evaluation results loaded successfully."
-        )
+                st.subheader("Risk Analysis")
 
-    except Exception as error:
+                if risk_results:
 
-        st.error(
-            f"Unable to load scalability results: {error}"
-        )
+                    average_score = round(
+                        sum(
+                            item["risk_score"]
+                            for item in risk_results
+                        ) / len(risk_results)
+                    )
 
-else:
+                    max_score = max(
+                        item["risk_score"]
+                        for item in risk_results
+                    )
 
-    st.warning(
-        "Scalability results not found. "
-        "Run the scalability evaluation script first."
-    )
+                    if max_score >= 70:
+                        overall_level = "High"
 
+                    elif max_score >= 40:
+                        overall_level = "Medium"
 
-# --------------------------------------------------
-# REAL-WORLD EVALUATION DASHBOARD
-# --------------------------------------------------
+                    else:
+                        overall_level = "Low"
 
-st.divider()
+                    col1, col2, col3 = st.columns(3)
 
-show_real_world_evaluation()
+                    col1.metric(
+                        "Average Risk Score",
+                        f"{average_score}/100"
+                    )
 
+                    col2.metric(
+                        "Overall Risk",
+                        overall_level
+                    )
 
-# --------------------------------------------------
-# TEST SELECTION RESEARCH DASHBOARD
-# --------------------------------------------------
+                    col3.metric(
+                        "Affected Files",
+                        len(risk_results)
+                    )
 
-st.divider()
+                    st.subheader(
+                        "Risk-Based Dependency Graph"
+                    )
 
-show_test_selection_dashboard()
+                    dependencies = analyze_dependencies(
+                        analysis_project_path
+                    )
 
+                    risk_graph = create_dependency_graph(
+                        dependencies,
+                        risk_results=risk_results
+                    )
 
-# --------------------------------------------------
-# MUTATION TESTING EVALUATION DASHBOARD
-# --------------------------------------------------
+                    if risk_graph:
 
-st.divider()
+                        st.plotly_chart(
+                            risk_graph,
+                            use_container_width=True,
+                            key="risk_dependency_graph"
+                        )
 
-show_mutation_dashboard(
-    project_path
-)
+                    st.subheader(
+                        "File Risk Details"
+                    )
+
+                    risk_df = pd.DataFrame(
+                        risk_results
+                    )
+
+                    display_columns = [
+                        "file",
+                        "risk_score",
+                        "risk_level",
+                        "direct_dependents",
+                        "transitive_dependents",
+                        "dependency_count"
+                    ]
+
+                    st.dataframe(
+                        risk_df[display_columns],
+                        use_container_width=True,
+                        hide_index=True
+                    )
+
+                    st.subheader(
+                        "Testing Priority"
+                    )
+
+                    priority_df = pd.DataFrame(
+                        priority_list
+                    )
+
+                    st.dataframe(
+                        priority_df,
+                        use_container_width=True,
+                        hide_index=True
+                    )
+
+                else:
+
+                    st.info(
+                        "No risk results available for the affected files."
+                    )
+
+            else:
+
+                st.success(
+                    "No dependent files found for the selected file."
+                )
 
 
 # --------------------------------------------------
