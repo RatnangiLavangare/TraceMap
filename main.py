@@ -1,6 +1,10 @@
 
 import streamlit as st
 import os
+import io
+import tempfile
+import zipfile
+import shutil
 import pandas as pd
 
 from analyzer.file_scanner import scan_python_file
@@ -16,13 +20,275 @@ from evaluation.test_selection_dashboard import show_test_selection_dashboard
 from evaluation.mutation_evaluation import show_mutation_dashboard
 
 
+# --------------------------------------------------
+# HELPER FUNCTIONS
+# --------------------------------------------------
+
+EXCLUDED_DIRS = {
+    ".venv",
+    "__pycache__",
+    ".git",
+    ".pytest_cache",
+    "venv",
+    "env",
+    "node_modules"
+}
+
+
+def get_python_files(project_folder):
+
+    python_files = []
+
+    for root, dirs, files in os.walk(project_folder):
+
+        dirs[:] = [
+            folder
+            for folder in dirs
+            if folder not in EXCLUDED_DIRS
+        ]
+
+        for file in files:
+
+            if file.endswith(".py"):
+
+                file_path = os.path.join(root, file)
+
+                relative_path = os.path.relpath(
+                    file_path,
+                    project_folder
+                ).replace("\\", "/")
+
+                python_files.append(relative_path)
+
+    return sorted(python_files)
+
+
+def extract_uploaded_project(uploaded_file):
+
+    temp_folder = tempfile.mkdtemp(
+        prefix="tracemap_upload_"
+    )
+
+    try:
+
+        file_name = uploaded_file.name.lower()
+
+        # ------------------------------------------
+        # SINGLE PYTHON FILE
+        # ------------------------------------------
+
+        if file_name.endswith(".py"):
+
+            safe_name = os.path.basename(
+                uploaded_file.name
+            )
+
+            file_path = os.path.join(
+                temp_folder,
+                safe_name
+            )
+
+            with open(file_path, "wb") as file:
+
+                file.write(
+                    uploaded_file.getvalue()
+                )
+
+            return temp_folder, 1
+
+        # ------------------------------------------
+        # ZIP PROJECT
+        # ------------------------------------------
+
+        elif file_name.endswith(".zip"):
+
+            zip_data = uploaded_file.getvalue()
+
+            extracted_size = 0
+            python_file_count = 0
+
+            with zipfile.ZipFile(
+                io.BytesIO(zip_data),
+                "r"
+            ) as zip_ref:
+
+                members = zip_ref.infolist()
+
+                file_members = [
+                    member
+                    for member in members
+                    if not member.is_dir()
+                ]
+
+                if not file_members:
+
+                    raise ValueError(
+                        "The ZIP file is empty."
+                    )
+
+                # ----------------------------------
+                # DETECT COMMON ROOT FOLDER
+                # ----------------------------------
+
+                first_parts = []
+
+                has_root_level_file = False
+
+                for member in file_members:
+
+                    normalized_name = member.filename.replace(
+                        "\\", "/"
+                    )
+
+                    parts = normalized_name.split("/")
+
+                    if len(parts) == 1:
+                        has_root_level_file = True
+
+                    first_parts.append(parts[0])
+
+                common_root = None
+
+                if (
+                    len(set(first_parts)) == 1
+                    and not has_root_level_file
+                ):
+
+                    common_root = first_parts[0]
+
+                # ----------------------------------
+                # VALIDATE AND EXTRACT FILES
+                # ----------------------------------
+
+                for member in file_members:
+
+                    normalized_name = member.filename.replace(
+                        "\\", "/"
+                    )
+
+                    parts = normalized_name.split("/")
+
+                    if (
+                        normalized_name.startswith("/")
+                        or ".." in parts
+                        or (parts and ":" in parts[0])
+                    ):
+
+                        raise ValueError(
+                            "ZIP contains an unsafe file path."
+                        )
+
+                    file_mode = (
+                        member.external_attr >> 16
+                    ) & 0o170000
+
+                    if file_mode == 0o120000:
+
+                        raise ValueError(
+                            "ZIP contains a symbolic link."
+                        )
+
+                    extracted_size += member.file_size
+
+                    if extracted_size > 500 * 1024 * 1024:
+
+                        raise ValueError(
+                            "Extracted project exceeds 500 MB."
+                        )
+
+                    if member.file_size > 200 * 1024 * 1024:
+
+                        raise ValueError(
+                            "A file inside ZIP exceeds 200 MB."
+                        )
+
+                    # Remove the common extra root folder.
+                    if common_root:
+
+                        if parts[0] != common_root:
+                            raise ValueError(
+                                "Invalid ZIP project structure."
+                            )
+
+                        parts = parts[1:]
+
+                    if not parts:
+                        continue
+
+                    relative_path = os.path.join(*parts)
+
+                    destination = os.path.realpath(
+                        os.path.join(
+                            temp_folder,
+                            relative_path
+                        )
+                    )
+
+                    if os.path.commonpath([
+                        os.path.realpath(temp_folder),
+                        destination
+                    ]) != os.path.realpath(temp_folder):
+
+                        raise ValueError(
+                            "ZIP contains an unsafe file path."
+                        )
+
+                    os.makedirs(
+                        os.path.dirname(destination),
+                        exist_ok=True
+                    )
+
+                    with zip_ref.open(member) as source:
+
+                        with open(destination, "wb") as target:
+
+                            shutil.copyfileobj(
+                                source,
+                                target
+                            )
+
+                    if relative_path.lower().endswith(".py"):
+
+                        python_file_count += 1
+
+                if python_file_count == 0:
+
+                    raise ValueError(
+                        "No Python files found inside ZIP."
+                    )
+
+            return temp_folder, python_file_count
+
+        else:
+
+            raise ValueError(
+                "Only .py and .zip files are supported."
+            )
+
+    except Exception:
+
+        shutil.rmtree(
+            temp_folder,
+            ignore_errors=True
+        )
+
+        raise
+
+
+# --------------------------------------------------
+# PAGE CONFIGURATION
+# --------------------------------------------------
+
 st.set_page_config(
     page_title="TraceMap",
     page_icon="🔍",
     layout="wide"
 )
 
+
+# --------------------------------------------------
 # APPLICATION HEADER
+# --------------------------------------------------
 
 st.title("🔍 TraceMap")
 
@@ -37,59 +303,46 @@ st.write(
 
 st.divider()
 
+
+# --------------------------------------------------
 # PROJECT MONITORING DASHBOARD
+# --------------------------------------------------
 
 st.header("📊 Project Monitoring Dashboard")
 
 project_path = os.getcwd()
 
-all_python_files = []
-
-for root, dirs, files in os.walk(project_path):
-
-    dirs[:] = [
-        folder
-        for folder in dirs
-        if folder not in [
-            ".venv",
-            "__pycache__",
-            ".git",
-            ".pytest_cache"
-        ]
-    ]
-
-    for file in files:
-
-        if file.endswith(".py"):
-
-            relative_path = os.path.relpath(
-                os.path.join(root, file),
-                project_path
-            ).replace("\\", "/")
-
-            all_python_files.append(relative_path)
-
-all_python_files.sort()
+all_python_files = get_python_files(
+    project_path
+)
 
 total_files = len(all_python_files)
 
 total_folders = len([
     folder
     for folder in os.listdir(project_path)
-    if os.path.isdir(os.path.join(project_path, folder))
-    and folder not in [
-        ".venv",
-        ".git",
-        "__pycache__",
-        ".pytest_cache"
-    ]
+    if os.path.isdir(
+        os.path.join(project_path, folder)
+    )
+    and folder not in EXCLUDED_DIRS
 ])
 
 col1, col2, col3 = st.columns(3)
 
-col1.metric("Total Python Files", total_files)
-col2.metric("Total Project Folders", total_folders)
-col3.metric("Project Status", "Ready")
+col1.metric(
+    "Total Python Files",
+    total_files
+)
+
+col2.metric(
+    "Total Project Folders",
+    total_folders
+)
+
+col3.metric(
+    "Project Status",
+    "Ready"
+)
 
 st.info(
     "TraceMap is ready to analyze software changes "
@@ -98,75 +351,164 @@ st.info(
 
 st.divider()
 
-# FILE SCANNER
+
+# --------------------------------------------------
+# PROJECT ANALYSIS - FILE UPLOAD
+# --------------------------------------------------
 
 st.header("📁 Project Analysis")
 
-uploaded_file = st.file_uploader(
-    "Upload a Python file",
-    type=["py"]
+st.write(
+    "Upload a single Python file or a ZIP file "
+    "containing your complete Python project."
 )
+
+uploaded_file = st.file_uploader(
+    "Upload a Python File or Project ZIP",
+    type=["py", "zip"],
+    help="Supported formats: .py and .zip."
+)
+
+analysis_project_path = project_path
+uploaded_python_count = 0
+is_uploaded_project = False
 
 if uploaded_file is not None:
 
-    st.success(
-        f"File uploaded: {uploaded_file.name}"
+    try:
+
+        analysis_project_path, uploaded_python_count = (
+            extract_uploaded_project(uploaded_file)
+        )
+
+        is_uploaded_project = True
+
+        st.success(
+            f"Project uploaded successfully: {uploaded_file.name}"
+        )
+
+        st.metric(
+            "Python Files in Uploaded Project",
+            uploaded_python_count
+        )
+
+        uploaded_python_files = get_python_files(
+            analysis_project_path
+        )
+
+        st.subheader("Uploaded Project Files")
+
+        for file_name in uploaded_python_files:
+
+            st.write("📄", file_name)
+
+        if uploaded_file.name.lower().endswith(".py"):
+
+            result = scan_python_file(
+                uploaded_file.getvalue()
+            )
+
+            if result["status"] == "Success":
+
+                st.subheader("File Scan Results")
+
+                col1, col2 = st.columns(2)
+
+                col1.metric(
+                    "Total Functions",
+                    result["total_functions"]
+                )
+
+                col2.metric(
+                    "Total Imports",
+                    result["total_imports"]
+                )
+
+                st.write(
+                    "Functions Found:",
+                    result["functions"]
+                )
+
+                st.write(
+                    "Imports Found:",
+                    result["imports"]
+                )
+
+            else:
+
+                st.error(
+                    result["message"]
+                )
+
+    except zipfile.BadZipFile:
+
+        st.error(
+            "Invalid ZIP file. Please upload a valid Python project ZIP."
+        )
+
+        analysis_project_path = project_path
+        is_uploaded_project = False
+
+    except Exception as error:
+
+        st.error(
+            f"Unable to process uploaded project: {error}"
+        )
+
+        analysis_project_path = project_path
+        is_uploaded_project = False
+
+else:
+
+    st.info(
+        "Upload a .py file or .zip project to analyze your own code. "
+        "Without an upload, TraceMap uses its current project folder."
     )
 
-    result = scan_python_file(
-        uploaded_file.getvalue()
-    )
 
-    if result["status"] == "Success":
+# --------------------------------------------------
+# ANALYSIS PROJECT FILE LIST
+# --------------------------------------------------
 
-        st.subheader("File Scan Results")
-
-        col1, col2 = st.columns(2)
-
-        col1.metric(
-            "Total Functions",
-            result["total_functions"]
-        )
-
-        col2.metric(
-            "Total Imports",
-            result["total_imports"]
-        )
-
-        st.write(
-            "Functions Found:",
-            result["functions"]
-        )
-
-        st.write(
-            "Imports Found:",
-            result["imports"]
-        )
-
-    else:
-
-        st.error(result["message"])
+project_python_files = get_python_files(
+    analysis_project_path
+)
 
 st.divider()
 
+
+# --------------------------------------------------
 # DEPENDENCY ANALYSIS
+# --------------------------------------------------
 
 st.header("🔗 Dependency Analysis")
 
-if st.button("Scan TraceMap Project"):
+if st.button(
+    "Scan Uploaded Project" if is_uploaded_project
+    else "Scan TraceMap Project"
+):
 
     dependencies = analyze_dependencies(
-        project_path
+        analysis_project_path
     )
 
-    st.success("Project Scan Completed!")
+    st.success(
+        "Project Scan Completed!"
+    )
 
     total_dependencies = sum(
         len(imports)
         for imports in dependencies.values()
     )
 
-    st.metric(
+    col1, col2 = st.columns(2)
+
+    col1.metric(
+        "Python Modules",
+        len(dependencies)
+    )
+
+    col2.metric(
         "Total Dependencies",
         total_dependencies
     )
@@ -174,6 +516,7 @@ if st.button("Scan TraceMap Project"):
     st.subheader("Python Files Found")
 
     for file_name in dependencies:
+
         st.write("📄", file_name)
 
     st.subheader("File Dependencies")
@@ -181,7 +524,11 @@ if st.button("Scan TraceMap Project"):
     for file_name, imports in dependencies.items():
 
         st.write(f"**{file_name}**")
-        st.write("Imports:", imports)
+
+        st.write(
+            "Imports:",
+            imports
+        )
 
     st.subheader("📊 Software Dependency Graph")
 
@@ -198,39 +545,51 @@ if st.button("Scan TraceMap Project"):
 
     else:
 
-        st.info("No dependencies found to display.")
+        st.info(
+            "No dependencies found to display."
+        )
+
 
 st.divider()
 
+
+# --------------------------------------------------
 # CHANGE IMPACT ANALYSIS
+# --------------------------------------------------
 
 st.header("🔍 Change Impact Analysis")
 
-if all_python_files:
+if project_python_files:
 
     changed_file = st.selectbox(
         "Select the file that has been changed:",
-        all_python_files
+        project_python_files,
+        key="changed_project_file"
     )
 
     if st.button("Analyze Change Impact"):
 
         impacted_files = analyze_change_impact(
-            project_path,
+            analysis_project_path,
             changed_file
         )
 
-        st.subheader("Impact Analysis Results")
+        st.subheader(
+            "Impact Analysis Results"
+        )
 
         if impacted_files:
 
-            st.warning("Affected files found!")
+            st.warning(
+                "Affected files found!"
+            )
 
             for file in impacted_files:
+
                 st.write("⚠️", file)
 
             dependencies = analyze_dependencies(
-                project_path
+                analysis_project_path
             )
 
             risk_results = calculate_risk(
@@ -271,12 +630,15 @@ if all_python_files:
                 )
 
                 if max_score >= 70:
+
                     overall_level = "High"
 
                 elif max_score >= 40:
+
                     overall_level = "Medium"
 
                 else:
+
                     overall_level = "Low"
 
                 col1, col2, col3 = st.columns(3)
@@ -386,7 +748,9 @@ if all_python_files:
                         item["risk_score"]
                     )
 
-                    st.warning(item["priority"])
+                    st.warning(
+                        item["priority"]
+                    )
 
                 st.divider()
 
@@ -397,13 +761,20 @@ if all_python_files:
 
         else:
 
-            st.success("No dependent files found.")
+            st.success(
+                "No dependent files found for the selected file."
+            )
 
 else:
 
-    st.info("No Python files found in the project.")
+    st.info(
+        "No Python files found in the selected project."
+    )
 
+
+# --------------------------------------------------
 # SCALABILITY EVALUATION DASHBOARD
+# --------------------------------------------------
 
 st.divider()
 
@@ -433,9 +804,13 @@ if os.path.exists(csv_path):
 
     try:
 
-        scalability_df = pd.read_csv(csv_path)
+        scalability_df = pd.read_csv(
+            csv_path
+        )
 
-        st.subheader("Project Scalability Results")
+        st.subheader(
+            "Project Scalability Results"
+        )
 
         st.dataframe(
             scalability_df,
@@ -486,25 +861,39 @@ else:
         "Run the scalability evaluation script first."
     )
 
+
+# --------------------------------------------------
 # REAL-WORLD EVALUATION DASHBOARD
+# --------------------------------------------------
 
 st.divider()
 
 show_real_world_evaluation()
 
+
+# --------------------------------------------------
 # TEST SELECTION RESEARCH DASHBOARD
+# --------------------------------------------------
 
 st.divider()
 
 show_test_selection_dashboard()
 
+
+# --------------------------------------------------
 # MUTATION TESTING EVALUATION DASHBOARD
+# --------------------------------------------------
 
 st.divider()
 
-show_mutation_dashboard(project_path)
+show_mutation_dashboard(
+    project_path
+)
 
+
+# --------------------------------------------------
 # APPLICATION FOOTER
+# --------------------------------------------------
 
 st.divider()
 
