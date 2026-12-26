@@ -1,3 +1,4 @@
+
 import streamlit as st
 import os
 import pandas as pd
@@ -10,6 +11,8 @@ from core.testing_priority import calculate_testing_priority
 from dashboard.graph_visualizer import create_dependency_graph
 from dashboard.research_dashboard import show_research_dashboard
 from evaluation.real_world_evaluation import show_real_world_evaluation
+from evaluation.test_selection_dashboard import show_test_selection_dashboard
+
 
 st.set_page_config(
     page_title="TraceMap",
@@ -228,18 +231,16 @@ if all_python_files:
                 project_path
             )
 
-            risk_results = calculate_risk(
-                impacted_files,
-                dependencies
-            )
-
             st.subheader(
                 "📊 Risk-Based Dependency Graph"
             )
 
             risk_graph = create_dependency_graph(
                 dependencies,
-                risk_results
+                risk_results=calculate_risk(
+                    impacted_files,
+                    dependencies
+                )
             )
 
             if risk_graph:
@@ -250,6 +251,11 @@ if all_python_files:
                 )
 
             st.subheader("⚠️ Risk Analysis")
+
+            risk_results = calculate_risk(
+                impacted_files,
+                dependencies
+            )
 
             if risk_results:
 
@@ -486,6 +492,12 @@ else:
 st.divider()
 
 show_real_world_evaluation()
+
+# TEST SELECTION RESEARCH DASHBOARD
+
+st.divider()
+
+show_test_selection_dashboard()
 
 # APPLICATION FOOTER
 

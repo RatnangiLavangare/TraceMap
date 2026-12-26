@@ -1,0 +1,6 @@
+Changed Module,Impacted Modules,Full Tests,Selected Tests,Test Reduction (%),Full Execution Time,Selected Execution Time,Time Saving (%),Full Passed,Selected Passed,Full Failed,Selected Failed,Full Errors,Selected Errors
+src.itsdangerous.serializer,3,297,272,8.42,17.634,16.744,5.05,297,272,0,0,0,0
+src.itsdangerous.encoding,5,297,297,0.0,13.727,11.343,17.37,297,297,0,0,0,0
+src.itsdangerous.signer,4,297,289,2.69,11.437,11.119,2.78,297,289,0,0,0,0
+src.itsdangerous.timed,2,297,231,22.22,11.365,10.478,7.8,297,231,0,0,0,0
+src.itsdangerous.url_safe,1,297,130,56.23,11.933,8.854,25.8,297,130,0,0,0,0
