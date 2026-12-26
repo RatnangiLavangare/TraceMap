@@ -1,6 +1,4 @@
 # TraceMap
-Dynamic Software Change Impact and Risk Analysis System
-# TraceMap
 ## Dynamic Software Change Impact and Risk Analysis System
 
 TraceMap is a Python-based web application designed to analyze software dependencies, identify potentially affected modules after a code change, calculate risk scores, and prioritize software testing.
