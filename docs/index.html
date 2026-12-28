@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -16,6 +17,12 @@
   <meta property="og:type" content="website">
 
   <meta name="theme-color" content="#101827">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="TraceMap">
+
+  <!-- TraceMap PWA Manifest -->
+  <link rel="manifest" href="manifest.json">
 
   <!-- TraceMap Custom Icon -->
   <link rel="icon" type="image/jpeg" href="assets/tracemap-icon.jpeg">
@@ -244,6 +251,21 @@
   <footer>
     TraceMap Project | © 2026
   </footer>
+
+  <!-- PWA Service Worker Registration -->
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("service-worker.js")
+          .catch((error) => {
+            console.error(
+              "Service Worker registration failed:",
+              error
+            );
+          });
+      });
+    }
+  </script>
 
 </body>
 </html>

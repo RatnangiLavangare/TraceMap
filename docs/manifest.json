@@ -1,0 +1,19 @@
+{
+  "id": "/TraceMap/",
+  "name": "TraceMap",
+  "short_name": "TraceMap",
+  "description": "Dynamic Software Change Impact and Risk Analysis System",
+  "start_url": "/TraceMap/",
+  "scope": "/TraceMap/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/TraceMap/assets/tracemap-icon.jpeg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}
