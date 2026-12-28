@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -18,14 +17,22 @@
 
   <meta name="theme-color" content="#101827">
 
+  <!-- TraceMap Custom Icon -->
+  <link rel="icon" type="image/jpeg" href="assets/tracemap-icon.jpeg">
+  <link rel="apple-touch-icon" href="assets/tracemap-icon.jpeg">
+
   <style>
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       margin: 0;
       font-family: Arial, sans-serif;
       background: #101827;
       color: #f8fafc;
     }
+
     header {
       padding: 22px 8%;
       border-bottom: 1px solid #29364a;
@@ -33,32 +40,50 @@
       align-items: center;
       gap: 12px;
     }
+
     .logo {
-      width: 42px;
-      height: 42px;
-      background: #2563eb;
+      width: 48px;
+      height: 48px;
       border-radius: 12px;
-      display: grid;
-      place-items: center;
-      font-size: 24px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffffff;
+      flex-shrink: 0;
     }
-    .brand { font-size: 21px; font-weight: bold; }
+
+    .logo img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .brand {
+      font-size: 21px;
+      font-weight: bold;
+    }
+
     main {
       max-width: 950px;
       margin: 85px auto;
       padding: 25px;
       text-align: center;
     }
+
     .tag {
-      color: #60a5fa;
+      color: #ffad55;
       font-size: 13px;
       letter-spacing: 2px;
       font-weight: bold;
     }
+
     h1 {
       font-size: clamp(38px, 7vw, 65px);
       margin: 20px 0;
     }
+
     .description {
       color: #bdc8d8;
       font-size: 18px;
@@ -66,6 +91,7 @@
       max-width: 720px;
       margin: auto;
     }
+
     .features {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -73,18 +99,24 @@
       margin: 45px 0;
       text-align: left;
     }
+
     .feature {
       background: #1b293d;
       border: 1px solid #334155;
       border-radius: 14px;
       padding: 22px;
     }
-    .feature h3 { color: #93c5fd; }
+
+    .feature h3 {
+      color: #ffad55;
+    }
+
     .feature p {
       color: #bdc8d8;
       line-height: 1.6;
       font-size: 14px;
     }
+
     .actions {
       display: flex;
       justify-content: center;
@@ -92,18 +124,32 @@
       flex-wrap: wrap;
       margin: 35px 0;
     }
+
     .button {
       padding: 15px 25px;
       border-radius: 9px;
       text-decoration: none;
       font-weight: bold;
-      background: #2563eb;
-      color: white;
+      background: #f28c28;
+      color: #ffffff;
+      transition: 0.2s ease;
     }
+
+    .button:hover {
+      background: #e87516;
+      transform: translateY(-2px);
+    }
+
     .secondary {
       background: transparent;
-      border: 1px solid #64748b;
+      border: 1px solid #ffad55;
+      color: #ffbd75;
     }
+
+    .secondary:hover {
+      background: #29364a;
+    }
+
     footer {
       text-align: center;
       padding: 30px;
@@ -111,16 +157,36 @@
       border-top: 1px solid #29364a;
       font-size: 13px;
     }
+
+    @media (max-width: 600px) {
+      main {
+        margin: 45px auto;
+        padding: 20px;
+      }
+
+      header {
+        padding: 18px 6%;
+      }
+
+      .description {
+        font-size: 16px;
+      }
+    }
   </style>
 </head>
 
 <body>
+
   <header>
-    <div class="logo">🔍</div>
+    <div class="logo">
+      <img src="assets/tracemap-icon.jpeg" alt="TraceMap Logo">
+    </div>
+
     <div class="brand">TraceMap</div>
   </header>
 
   <main>
+
     <div class="tag">SOFTWARE ANALYSIS PLATFORM</div>
 
     <h1>TraceMap</h1>
@@ -132,6 +198,7 @@
     </p>
 
     <section class="features">
+
       <div class="feature">
         <h3>Dependency Analysis</h3>
         <p>Analyze relationships and dependencies between project modules.</p>
@@ -151,9 +218,11 @@
         <h3>Testing Priority</h3>
         <p>Prioritize testing based on calculated software risk.</p>
       </div>
+
     </section>
 
     <div class="actions">
+
       <a class="button"
          href="https://tracemap-by-ratnangi.streamlit.app/">
         Open Live TraceMap
@@ -163,15 +232,18 @@
          href="https://github.com/RatnangiLavangare/TraceMap">
         GitHub Repository
       </a>
+
     </div>
 
     <p class="description">
       Developed by Ratnangi Lavangare
     </p>
+
   </main>
 
   <footer>
     TraceMap Project | © 2026
   </footer>
+
 </body>
 </html>
