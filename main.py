@@ -20,7 +20,10 @@ from dashboard.graph_visualizer import create_dependency_graph
 
 st.set_page_config(
     page_title="TraceMap",
-    page_icon="🔍",
+    page_icon=os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "tracemap-icon.jpeg"
+    ),
     layout="wide"
 )
 

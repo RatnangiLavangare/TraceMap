@@ -1,0 +1,19 @@
+
+{
+  "name": "TraceMap",
+  "short_name": "TraceMap",
+  "description": "Dynamic Software Change Impact and Risk Analysis System",
+  "start_url": "https://tracemap-by-ratnangi.streamlit.app/",
+  "scope": "https://tracemap-by-ratnangi.streamlit.app/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "https://ratnangilavangare.github.io/TraceMap/assets/tracemap-icon.jpeg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}
