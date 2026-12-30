@@ -1,3 +1,4 @@
+
 import streamlit as st
 import os
 import io
@@ -59,13 +60,25 @@ class TraceMapAuthStorage(SyncSupportedStorage):
         return "code-verifier" in key
 
     def get_item(self, key):
+
         if self.is_pkce_key(key):
+
+            # Refresh browser cookies before reading.
+            # The Supabase client retains this storage object
+            # across Streamlit reruns.
+            try:
+                self.cookie_storage.refresh()
+            except Exception:
+                pass
+
             return self.cookie_storage.get(key)
 
         return self.memory_storage.get_item(key)
 
     def set_item(self, key, value):
+
         if self.is_pkce_key(key):
+
             self.cookie_storage.set(
                 name=key,
                 value=value,
@@ -74,17 +87,24 @@ class TraceMapAuthStorage(SyncSupportedStorage):
                 secure=APP_URL.startswith("https://"),
                 same_site="lax"
             )
+
         else:
             self.memory_storage.set_item(key, value)
 
     def remove_item(self, key):
+
         if self.is_pkce_key(key):
-            self.cookie_storage.remove(
-                name=key,
-                path="/",
-                secure=APP_URL.startswith("https://"),
-                same_site="lax"
-            )
+
+            try:
+                self.cookie_storage.remove(
+                    name=key,
+                    path="/",
+                    secure=APP_URL.startswith("https://"),
+                    same_site="lax"
+                )
+            except Exception:
+                pass
+
         else:
             self.memory_storage.remove_item(key)
 
@@ -422,9 +442,8 @@ if oauth_code:
 
         with st.spinner("Completing Google Login..."):
 
-            # Supabase SDK reads the PKCE verifier
-            # through TraceMapAuthStorage.get_item().
-            # Do not manually check a hardcoded cookie key.
+            # TraceMapAuthStorage refreshes the browser cookie
+            # when Supabase requests the PKCE verifier.
 
             oauth_response = (
                 supabase.auth.exchange_code_for_session({
@@ -495,6 +514,12 @@ if not st.session_state.tm_access_token:
         ):
 
             try:
+
+                # Remove previous OAuth URL before starting
+                st.session_state.pop(
+                    "tm_google_oauth_url",
+                    None
+                )
 
                 oauth_response = (
                     supabase.auth.sign_in_with_oauth({
