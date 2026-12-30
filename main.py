@@ -1,7 +1,6 @@
 import streamlit as st
 import os
 import io
-import time
 import tempfile
 import zipfile
 import shutil
@@ -80,13 +79,12 @@ class TraceMapAuthStorage(SyncSupportedStorage):
 
     def remove_item(self, key):
         if self.is_pkce_key(key):
-            if self.cookie_storage.get(key) is not None:
-                self.cookie_storage.remove(
-                    name=key,
-                    path="/",
-                    secure=APP_URL.startswith("https://"),
-                    same_site="lax"
-                )
+            self.cookie_storage.remove(
+                name=key,
+                path="/",
+                secure=APP_URL.startswith("https://"),
+                same_site="lax"
+            )
         else:
             self.memory_storage.remove_item(key)
 
@@ -424,33 +422,9 @@ if oauth_code:
 
         with st.spinner("Completing Google Login..."):
 
-            # Read cookies returned by the browser component.
-            browser_cookies = cookie_controller.getAll()
-
-            # Allow component data to become available.
-            if not browser_cookies:
-                time.sleep(1)
-                browser_cookies = cookie_controller.getAll()
-
-            browser_cookies = browser_cookies or {}
-
-            verifier_key = (
-                "sb-ihtkdewsctgybebcwyus-auth-token-code-verifier"
-            )
-
-            verifier = browser_cookies.get(verifier_key)
-
-            if not verifier:
-
-                st.error(
-                    "Google login verifier cookie was not found."
-                )
-
-                st.warning(
-                    "Please return to Login and try Google login again."
-                )
-
-                st.stop()
+            # Supabase SDK reads the PKCE verifier
+            # through TraceMapAuthStorage.get_item().
+            # Do not manually check a hardcoded cookie key.
 
             oauth_response = (
                 supabase.auth.exchange_code_for_session({
