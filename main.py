@@ -5,9 +5,13 @@ import io
 import tempfile
 import zipfile
 import shutil
-import json
 import pandas as pd
+
 from supabase import create_client
+from supabase_auth import SyncMemoryStorage
+from supabase_auth._sync.storage import SyncSupportedStorage
+from supabase.lib.client_options import SyncClientOptions
+from streamlit_cookies_controller import CookieController
 
 from analyzer.dependency_analyzer import analyze_dependencies
 from analyzer.change_impact import analyze_change_impact
@@ -27,14 +31,64 @@ st.set_page_config(
 )
 
 EXCLUDED_DIRS = {
-    ".venv",
-    "__pycache__",
-    ".git",
-    ".pytest_cache",
-    "venv",
-    "env",
-    "node_modules"
+    ".venv", "__pycache__", ".git", ".pytest_cache",
+    "venv", "env", "node_modules"
 }
+
+APP_URL = st.secrets.get(
+    "APP_URL",
+    "https://tracemap-by-ratnangi.streamlit.app"
+).rstrip("/")
+
+
+# --------------------------------------------------
+# AUTHENTICATION COOKIE STORAGE
+# --------------------------------------------------
+
+cookie_controller = CookieController(
+    key="tracemap_auth_cookies"
+)
+
+
+class TraceMapAuthStorage(SyncSupportedStorage):
+
+    def __init__(self, cookie_storage):
+        self.cookie_storage = cookie_storage
+        self.memory_storage = SyncMemoryStorage()
+
+    def is_pkce_key(self, key):
+        return "code-verifier" in key
+
+    def get_item(self, key):
+        if self.is_pkce_key(key):
+            return self.cookie_storage.get(key)
+
+        return self.memory_storage.get_item(key)
+
+    def set_item(self, key, value):
+        if self.is_pkce_key(key):
+            self.cookie_storage.set(
+                name=key,
+                value=value,
+                path="/",
+                max_age=600,
+                secure=APP_URL.startswith("https://"),
+                same_site="lax"
+            )
+        else:
+            self.memory_storage.set_item(key, value)
+
+    def remove_item(self, key):
+        if self.is_pkce_key(key):
+            if self.cookie_storage.get(key) is not None:
+                self.cookie_storage.remove(
+                    name=key,
+                    path="/",
+                    secure=APP_URL.startswith("https://"),
+                    same_site="lax"
+                )
+        else:
+            self.memory_storage.remove_item(key)
 
 
 # --------------------------------------------------
@@ -42,20 +96,16 @@ EXCLUDED_DIRS = {
 # --------------------------------------------------
 
 def get_python_files(project_folder):
-
     python_files = []
 
     for root, dirs, files in os.walk(project_folder):
-
         dirs[:] = [
             folder for folder in dirs
             if folder not in EXCLUDED_DIRS
         ]
 
         for file in files:
-
             if file.endswith(".py"):
-
                 file_path = os.path.join(root, file)
 
                 relative_path = os.path.relpath(
@@ -75,10 +125,7 @@ def extract_uploaded_project(uploaded_file):
     )
 
     try:
-
         file_name = uploaded_file.name.lower()
-
-        # SINGLE PYTHON FILE
 
         if file_name.endswith(".py"):
 
@@ -96,12 +143,9 @@ def extract_uploaded_project(uploaded_file):
 
             return temp_folder, 1
 
-        # ZIP PROJECT
-
         elif file_name.endswith(".zip"):
 
             zip_data = uploaded_file.getvalue()
-
             extracted_size = 0
             python_file_count = 0
 
@@ -113,7 +157,8 @@ def extract_uploaded_project(uploaded_file):
                 members = zip_ref.infolist()
 
                 file_members = [
-                    member for member in members
+                    member
+                    for member in members
                     if not member.is_dir()
                 ]
 
@@ -122,15 +167,13 @@ def extract_uploaded_project(uploaded_file):
                         "The ZIP file is empty."
                     )
 
-                # DETECT COMMON ROOT FOLDER
-
                 first_parts = []
                 has_root_level_file = False
 
                 for member in file_members:
 
-                    normalized_name = member.filename.replace(
-                        "\\", "/"
+                    normalized_name = (
+                        member.filename.replace("\\", "/")
                     )
 
                     parts = normalized_name.split("/")
@@ -146,15 +189,12 @@ def extract_uploaded_project(uploaded_file):
                     len(set(first_parts)) == 1
                     and not has_root_level_file
                 ):
-
                     common_root = first_parts[0]
-
-                # VALIDATE AND EXTRACT
 
                 for member in file_members:
 
-                    normalized_name = member.filename.replace(
-                        "\\", "/"
+                    normalized_name = (
+                        member.filename.replace("\\", "/")
                     )
 
                     parts = normalized_name.split("/")
@@ -165,7 +205,6 @@ def extract_uploaded_project(uploaded_file):
                         or (parts and ":" in parts[0])
                         or not normalized_name
                     ):
-
                         raise ValueError(
                             "ZIP contains an unsafe file path."
                         )
@@ -175,7 +214,6 @@ def extract_uploaded_project(uploaded_file):
                     ) & 0o170000
 
                     if file_mode == 0o120000:
-
                         raise ValueError(
                             "ZIP contains a symbolic link."
                         )
@@ -183,13 +221,11 @@ def extract_uploaded_project(uploaded_file):
                     extracted_size += member.file_size
 
                     if extracted_size > 500 * 1024 * 1024:
-
                         raise ValueError(
                             "Extracted project exceeds 500 MB."
                         )
 
                     if member.file_size > 200 * 1024 * 1024:
-
                         raise ValueError(
                             "A file inside ZIP exceeds 200 MB."
                         )
@@ -197,7 +233,6 @@ def extract_uploaded_project(uploaded_file):
                     if common_root:
 
                         if parts[0] != common_root:
-
                             raise ValueError(
                                 "Invalid ZIP project structure."
                             )
@@ -231,20 +266,16 @@ def extract_uploaded_project(uploaded_file):
                     )
 
                     with zip_ref.open(member) as source:
-
                         with open(destination, "wb") as target:
-
                             shutil.copyfileobj(
                                 source,
                                 target
                             )
 
                     if relative_path.lower().endswith(".py"):
-
                         python_file_count += 1
 
                 if python_file_count == 0:
-
                     raise ValueError(
                         "No Python files found inside ZIP."
                     )
@@ -252,31 +283,44 @@ def extract_uploaded_project(uploaded_file):
             return temp_folder, python_file_count
 
         else:
-
             raise ValueError(
                 "Only .py and .zip files are supported."
             )
 
     except Exception:
-
         shutil.rmtree(
             temp_folder,
             ignore_errors=True
         )
-
         raise
 
 
 # --------------------------------------------------
-# SUPABASE CONNECTION AND AUTHENTICATION
+# SUPABASE CONNECTION
 # --------------------------------------------------
 
 def get_supabase_client():
 
-    return create_client(
-        st.secrets["SUPABASE_URL"],
-        st.secrets["SUPABASE_KEY"]
-    )
+    if "_tm_supabase_client" not in st.session_state:
+
+        auth_storage = TraceMapAuthStorage(
+            cookie_controller
+        )
+
+        auth_options = SyncClientOptions(
+            flow_type="pkce",
+            storage=auth_storage
+        )
+
+        st.session_state["_tm_supabase_client"] = (
+            create_client(
+                st.secrets["SUPABASE_URL"],
+                st.secrets["SUPABASE_KEY"],
+                options=auth_options
+            )
+        )
+
+    return st.session_state["_tm_supabase_client"]
 
 
 def clear_user_workspace():
@@ -288,32 +332,142 @@ def clear_user_workspace():
         "uploaded_project_path",
         "uploaded_project_name"
     ]:
-
         st.session_state.pop(key, None)
 
 
-try:
+def set_user_session(auth_response):
 
+    if (
+        auth_response
+        and auth_response.session
+        and auth_response.user
+    ):
+
+        st.session_state.tm_access_token = (
+            auth_response.session.access_token
+        )
+
+        st.session_state.tm_user_id = (
+            auth_response.user.id
+        )
+
+        st.session_state.tm_user_email = (
+            auth_response.user.email
+        )
+
+        clear_user_workspace()
+
+        return True
+
+    return False
+
+
+# --------------------------------------------------
+# INITIALIZE SESSION
+# --------------------------------------------------
+
+for key in [
+    "tm_access_token",
+    "tm_user_id",
+    "tm_user_email"
+]:
+    if key not in st.session_state:
+        st.session_state[key] = None
+
+
+try:
     supabase = get_supabase_client()
 
-except Exception:
+except Exception as error:
 
     st.error(
         "Supabase connection could not be initialized. "
-        "Check .streamlit/secrets.toml and the project API settings."
+        "Check Streamlit Cloud Secrets and Supabase API settings."
     )
 
+    st.caption(str(error))
     st.stop()
 
 
-if "tm_access_token" not in st.session_state:
-    st.session_state.tm_access_token = None
+# --------------------------------------------------
+# GOOGLE OAUTH CALLBACK
+# --------------------------------------------------
 
-if "tm_user_id" not in st.session_state:
-    st.session_state.tm_user_id = None
+oauth_error = st.query_params.get(
+    "error_description"
+)
 
-if "tm_user_email" not in st.session_state:
-    st.session_state.tm_user_email = None
+if oauth_error:
+
+    st.error(
+        f"Google Login failed: {oauth_error}"
+    )
+
+    st.query_params.clear()
+    st.stop()
+
+
+oauth_code = st.query_params.get("code")
+
+if oauth_code:
+
+    # Refresh browser cookies before reading PKCE verifier.
+    try:
+        cookie_controller.refresh()
+    except Exception as error:
+        st.warning(
+            f"Cookie refresh could not complete: {error}"
+        )
+
+    verifier_key = (
+        "sb-ihtkdewsctgybebcwyus-auth-token-code-verifier"
+    )
+
+    verifier = cookie_controller.get(verifier_key)
+
+    st.info(
+        "Google callback received. "
+        "PKCE verifier cookie: "
+        + ("FOUND" if verifier else "NOT FOUND")
+    )
+
+    if not st.session_state.tm_access_token:
+
+        try:
+
+            oauth_response = (
+                supabase.auth.exchange_code_for_session({
+                    "auth_code": oauth_code
+                })
+            )
+
+            if set_user_session(oauth_response):
+
+                st.session_state.pop(
+                    "tm_google_oauth_url",
+                    None
+                )
+
+                st.query_params.clear()
+                st.rerun()
+
+            else:
+
+                st.error(
+                    "Google authentication did not return "
+                    "an active session."
+                )
+
+        except Exception as error:
+
+            st.error(
+                "Google Login could not be completed. "
+                "Please try again."
+            )
+
+            st.caption(str(error))
+            st.query_params.clear()
+            st.stop()
 
 
 # --------------------------------------------------
@@ -333,9 +487,74 @@ if not st.session_state.tm_access_token:
         "Sign up"
     ])
 
+    # ----------------------------------------------
     # LOGIN
+    # ----------------------------------------------
 
     with login_tab:
+
+        st.markdown("### Welcome back")
+
+        if st.button(
+            "Continue with Google",
+            key="google_login",
+            type="primary",
+            use_container_width=True
+        ):
+
+            try:
+
+                oauth_response = (
+                    supabase.auth.sign_in_with_oauth({
+                        "provider": "google",
+                        "options": {
+                            "redirect_to": APP_URL,
+                            "query_params": {
+                                "prompt": "select_account"
+                            }
+                        }
+                    })
+                )
+
+                if oauth_response.url:
+
+                    st.session_state[
+                        "tm_google_oauth_url"
+                    ] = oauth_response.url
+
+                else:
+
+                    st.error(
+                        "Google authentication URL "
+                        "was not generated."
+                    )
+
+            except Exception as error:
+
+                st.error(
+                    f"Google Login could not start: {error}"
+                )
+
+        google_url = st.session_state.get(
+            "tm_google_oauth_url"
+        )
+
+        if google_url:
+
+            st.link_button(
+                "Continue to Google",
+                google_url,
+                use_container_width=True
+            )
+
+            st.info(
+                "Click Continue to Google to choose "
+                "your Google account."
+            )
+
+        st.divider()
+
+        st.markdown("### Login with Email")
 
         with st.form("tracemap_login_form"):
 
@@ -359,43 +578,43 @@ if not st.session_state.tm_access_token:
 
             try:
 
-                response = supabase.auth.sign_in_with_password({
-                    "email": login_email.strip(),
-                    "password": login_password
-                })
+                response = (
+                    supabase.auth.sign_in_with_password({
+                        "email": login_email.strip(),
+                        "password": login_password
+                    })
+                )
 
-                if response.session and response.user:
+                if set_user_session(response):
 
-                    st.session_state.tm_access_token = (
-                        response.session.access_token
+                    st.session_state.pop(
+                        "tm_google_oauth_url",
+                        None
                     )
-
-                    st.session_state.tm_user_id = (
-                        response.user.id
-                    )
-
-                    st.session_state.tm_user_email = (
-                        response.user.email
-                    )
-
-                    clear_user_workspace()
 
                     st.rerun()
 
                 else:
 
                     st.error(
-                        "Login did not return an active session. "
-                        "Please try again."
+                        "Login did not return an active session."
                     )
 
             except Exception as error:
 
-                st.error(f"Login failed: {error}")
+                st.error(
+                    f"Login failed: {error}"
+                )
 
+    # ----------------------------------------------
     # SIGNUP
+    # ----------------------------------------------
 
     with signup_tab:
+
+        st.markdown(
+            "### Create your TraceMap account"
+        )
 
         with st.form("tracemap_signup_form"):
 
@@ -433,44 +652,45 @@ if not st.session_state.tm_access_token:
                     "Password must contain at least 6 characters."
                 )
 
+            elif not signup_email.strip():
+
+                st.error(
+                    "Please enter your email address."
+                )
+
             else:
 
                 try:
 
                     response = supabase.auth.sign_up({
                         "email": signup_email.strip(),
-                        "password": signup_password
+                        "password": signup_password,
+                        "options": {
+                            "email_redirect_to": APP_URL
+                        }
                     })
 
-                    if response.session and response.user:
+                    if set_user_session(response):
 
-                        st.session_state.tm_access_token = (
-                            response.session.access_token
+                        st.success(
+                            "Account created successfully."
                         )
-
-                        st.session_state.tm_user_id = (
-                            response.user.id
-                        )
-
-                        st.session_state.tm_user_email = (
-                            response.user.email
-                        )
-
-                        clear_user_workspace()
 
                         st.rerun()
 
                     else:
 
                         st.success(
-                            "Account created. Check your email, "
-                            "confirm your address, then return here "
-                            "and log in."
+                            "Account created. A verification link "
+                            "has been sent to your email. Verify your "
+                            "email and then return to Login."
                         )
 
                 except Exception as error:
 
-                    st.error(f"Sign up failed: {error}")
+                    st.error(
+                        f"Sign up failed: {error}"
+                    )
 
     st.stop()
 
@@ -484,7 +704,6 @@ supabase.postgrest.auth(
 )
 
 user_id = st.session_state.tm_user_id
-
 
 with st.sidebar:
 
@@ -506,8 +725,12 @@ with st.sidebar:
         st.session_state.tm_user_id = None
         st.session_state.tm_user_email = None
 
-        clear_user_workspace()
+        st.session_state.pop(
+            "tm_google_oauth_url",
+            None
+        )
 
+        clear_user_workspace()
         st.rerun()
 
 
@@ -544,7 +767,6 @@ uploaded_file = st.sidebar.file_uploader(
 analysis_project_path = None
 is_uploaded_project = False
 uploaded_python_count = 0
-
 
 if uploaded_file is not None:
 
@@ -594,7 +816,6 @@ project_python_files = get_python_files(
     analysis_project_path
 )
 
-
 if not project_python_files:
 
     st.warning(
@@ -633,8 +854,7 @@ with overview_tab:
 
     col2.metric(
         "Project Type",
-        "Uploaded Project" if is_uploaded_project
-        else "Local Project"
+        "Uploaded Project"
     )
 
     col3.metric(
@@ -647,7 +867,6 @@ with overview_tab:
     st.subheader("Project Files")
 
     for file_name in project_python_files:
-
         st.write("📄", file_name)
 
     st.info(
@@ -686,8 +905,6 @@ with dependency_tab:
 
             st.session_state["scanned_project"] = (
                 uploaded_file.name
-                if is_uploaded_project
-                else "local_project"
             )
 
     dependencies = st.session_state.get(
@@ -725,7 +942,6 @@ with dependency_tab:
                         st.write("→", imported)
 
                 else:
-
                     st.write("No imports found.")
 
         st.subheader("Software Dependency Graph")
@@ -841,7 +1057,6 @@ with impact_tab:
                 )
 
                 for file in impacted_files:
-
                     st.write("⚠️", file)
 
                 st.subheader("Risk Analysis")
@@ -907,9 +1122,7 @@ with impact_tab:
                             key="risk_dependency_graph"
                         )
 
-                    st.subheader(
-                        "File Risk Details"
-                    )
+                    st.subheader("File Risk Details")
 
                     risk_df = pd.DataFrame(
                         risk_results
@@ -924,15 +1137,19 @@ with impact_tab:
                         "dependency_count"
                     ]
 
+                    available_columns = [
+                        column
+                        for column in display_columns
+                        if column in risk_df.columns
+                    ]
+
                     st.dataframe(
-                        risk_df[display_columns],
+                        risk_df[available_columns],
                         use_container_width=True,
                         hide_index=True
                     )
 
-                    st.subheader(
-                        "Testing Priority"
-                    )
+                    st.subheader("Testing Priority")
 
                     priority_df = pd.DataFrame(
                         priority_list
@@ -980,7 +1197,8 @@ with impact_tab:
             try:
 
                 saved_risks = saved_results.get(
-                    "risk_results", []
+                    "risk_results",
+                    []
                 )
 
                 if saved_risks:
@@ -1086,7 +1304,8 @@ with history_tab:
                 supabase.table(
                     "analysis_history"
                 ).delete().eq(
-                    "user_id", user_id
+                    "user_id",
+                    user_id
                 ).execute()
 
                 st.success(
@@ -1137,34 +1356,8 @@ with history_tab:
 
                         st.dataframe(
                             risk_history_df,
-                            width="stretch",
-                            hide_index=True,
-                            column_config={
-                                "file": st.column_config.TextColumn(
-                                    "File",
-                                    width="medium"
-                                ),
-                                "risk_score": st.column_config.NumberColumn(
-                                    "Risk",
-                                    width="small"
-                                ),
-                                "risk_level": st.column_config.TextColumn(
-                                    "Level",
-                                    width="small"
-                                ),
-                                "direct_dependents": st.column_config.NumberColumn(
-                                    "Direct",
-                                    width="small"
-                                ),
-                                "transitive_dependents": st.column_config.NumberColumn(
-                                    "Transitive",
-                                    width="small"
-                                ),
-                                "dependency_count": st.column_config.NumberColumn(
-                                    "Dependencies",
-                                    width="small"
-                                )
-                            }
+                            use_container_width=True,
+                            hide_index=True
                         )
 
                     else:
@@ -1183,7 +1376,7 @@ with history_tab:
 
                         st.dataframe(
                             priority_history_df,
-                            width="stretch",
+                            use_container_width=True,
                             hide_index=True
                         )
 
@@ -1201,9 +1394,11 @@ with history_tab:
                         supabase.table(
                             "analysis_history"
                         ).delete().eq(
-                            "id", record["id"]
+                            "id",
+                            record["id"]
                         ).eq(
-                            "user_id", user_id
+                            "user_id",
+                            user_id
                         ).execute()
 
                         st.success(
