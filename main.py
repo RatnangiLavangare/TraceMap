@@ -1,7 +1,7 @@
-
 import streamlit as st
 import os
 import io
+import time
 import tempfile
 import zipfile
 import shutil
@@ -96,16 +96,20 @@ class TraceMapAuthStorage(SyncSupportedStorage):
 # --------------------------------------------------
 
 def get_python_files(project_folder):
+
     python_files = []
 
     for root, dirs, files in os.walk(project_folder):
+
         dirs[:] = [
             folder for folder in dirs
             if folder not in EXCLUDED_DIRS
         ]
 
         for file in files:
+
             if file.endswith(".py"):
+
                 file_path = os.path.join(root, file)
 
                 relative_path = os.path.relpath(
@@ -125,6 +129,7 @@ def extract_uploaded_project(uploaded_file):
     )
 
     try:
+
         file_name = uploaded_file.name.lower()
 
         if file_name.endswith(".py"):
@@ -288,10 +293,12 @@ def extract_uploaded_project(uploaded_file):
             )
 
     except Exception:
+
         shutil.rmtree(
             temp_folder,
             ignore_errors=True
         )
+
         raise
 
 
@@ -371,11 +378,13 @@ for key in [
     "tm_user_id",
     "tm_user_email"
 ]:
+
     if key not in st.session_state:
         st.session_state[key] = None
 
 
 try:
+
     supabase = get_supabase_client()
 
 except Exception as error:
@@ -411,29 +420,37 @@ oauth_code = st.query_params.get("code")
 
 if oauth_code:
 
-    # Refresh browser cookies before reading PKCE verifier.
     try:
-        cookie_controller.refresh()
-    except Exception as error:
-        st.warning(
-            f"Cookie refresh could not complete: {error}"
-        )
 
-    verifier_key = (
-        "sb-ihtkdewsctgybebcwyus-auth-token-code-verifier"
-    )
+        with st.spinner("Completing Google Login..."):
 
-    verifier = cookie_controller.get(verifier_key)
+            # Read cookies returned by the browser component.
+            browser_cookies = cookie_controller.getAll()
 
-    st.info(
-        "Google callback received. "
-        "PKCE verifier cookie: "
-        + ("FOUND" if verifier else "NOT FOUND")
-    )
+            # Allow component data to become available.
+            if not browser_cookies:
+                time.sleep(1)
+                browser_cookies = cookie_controller.getAll()
 
-    if not st.session_state.tm_access_token:
+            browser_cookies = browser_cookies or {}
 
-        try:
+            verifier_key = (
+                "sb-ihtkdewsctgybebcwyus-auth-token-code-verifier"
+            )
+
+            verifier = browser_cookies.get(verifier_key)
+
+            if not verifier:
+
+                st.error(
+                    "Google login verifier cookie was not found."
+                )
+
+                st.warning(
+                    "Please return to Login and try Google login again."
+                )
+
+                st.stop()
 
             oauth_response = (
                 supabase.auth.exchange_code_for_session({
@@ -458,16 +475,17 @@ if oauth_code:
                     "an active session."
                 )
 
-        except Exception as error:
+                st.stop()
 
-            st.error(
-                "Google Login could not be completed. "
-                "Please try again."
-            )
+    except Exception as error:
 
-            st.caption(str(error))
-            st.query_params.clear()
-            st.stop()
+        st.error(
+            "Google Login could not be completed. "
+            "Please try again."
+        )
+
+        st.caption(str(error))
+        st.stop()
 
 
 # --------------------------------------------------
