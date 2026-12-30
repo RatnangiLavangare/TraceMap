@@ -5,7 +5,9 @@ import io
 import tempfile
 import zipfile
 import shutil
+import json
 import pandas as pd
+from supabase import create_client
 
 from analyzer.dependency_analyzer import analyze_dependencies
 from analyzer.change_impact import analyze_change_impact
@@ -20,10 +22,7 @@ from dashboard.graph_visualizer import create_dependency_graph
 
 st.set_page_config(
     page_title="TraceMap",
-    page_icon=os.path.join(
-        os.path.dirname(os.path.abspath(__file__)),
-        "tracemap-icon.jpeg"
-    ),
+    page_icon="🔍",
     layout="wide"
 )
 
@@ -269,6 +268,250 @@ def extract_uploaded_project(uploaded_file):
 
 
 # --------------------------------------------------
+# SUPABASE CONNECTION AND AUTHENTICATION
+# --------------------------------------------------
+
+def get_supabase_client():
+
+    return create_client(
+        st.secrets["SUPABASE_URL"],
+        st.secrets["SUPABASE_KEY"]
+    )
+
+
+def clear_user_workspace():
+
+    for key in [
+        "dependencies",
+        "scanned_project",
+        "impact_results",
+        "uploaded_project_path",
+        "uploaded_project_name"
+    ]:
+
+        st.session_state.pop(key, None)
+
+
+try:
+
+    supabase = get_supabase_client()
+
+except Exception:
+
+    st.error(
+        "Supabase connection could not be initialized. "
+        "Check .streamlit/secrets.toml and the project API settings."
+    )
+
+    st.stop()
+
+
+if "tm_access_token" not in st.session_state:
+    st.session_state.tm_access_token = None
+
+if "tm_user_id" not in st.session_state:
+    st.session_state.tm_user_id = None
+
+if "tm_user_email" not in st.session_state:
+    st.session_state.tm_user_email = None
+
+
+# --------------------------------------------------
+# LOGIN AND SIGNUP
+# --------------------------------------------------
+
+if not st.session_state.tm_access_token:
+
+    st.title("🔍 TraceMap")
+
+    st.subheader(
+        "Sign in to your personal workspace"
+    )
+
+    login_tab, signup_tab = st.tabs([
+        "Login",
+        "Sign up"
+    ])
+
+    # LOGIN
+
+    with login_tab:
+
+        with st.form("tracemap_login_form"):
+
+            login_email = st.text_input(
+                "Email",
+                key="login_email"
+            )
+
+            login_password = st.text_input(
+                "Password",
+                type="password",
+                key="login_password"
+            )
+
+            login_submit = st.form_submit_button(
+                "Login",
+                type="primary"
+            )
+
+        if login_submit:
+
+            try:
+
+                response = supabase.auth.sign_in_with_password({
+                    "email": login_email.strip(),
+                    "password": login_password
+                })
+
+                if response.session and response.user:
+
+                    st.session_state.tm_access_token = (
+                        response.session.access_token
+                    )
+
+                    st.session_state.tm_user_id = (
+                        response.user.id
+                    )
+
+                    st.session_state.tm_user_email = (
+                        response.user.email
+                    )
+
+                    clear_user_workspace()
+
+                    st.rerun()
+
+                else:
+
+                    st.error(
+                        "Login did not return an active session. "
+                        "Please try again."
+                    )
+
+            except Exception as error:
+
+                st.error(f"Login failed: {error}")
+
+    # SIGNUP
+
+    with signup_tab:
+
+        with st.form("tracemap_signup_form"):
+
+            signup_email = st.text_input(
+                "Email",
+                key="signup_email"
+            )
+
+            signup_password = st.text_input(
+                "Password (minimum 6 characters)",
+                type="password",
+                key="signup_password"
+            )
+
+            signup_confirm = st.text_input(
+                "Confirm password",
+                type="password",
+                key="signup_confirm_password"
+            )
+
+            signup_submit = st.form_submit_button(
+                "Create account",
+                type="primary"
+            )
+
+        if signup_submit:
+
+            if signup_password != signup_confirm:
+
+                st.error("Passwords do not match.")
+
+            elif len(signup_password) < 6:
+
+                st.error(
+                    "Password must contain at least 6 characters."
+                )
+
+            else:
+
+                try:
+
+                    response = supabase.auth.sign_up({
+                        "email": signup_email.strip(),
+                        "password": signup_password
+                    })
+
+                    if response.session and response.user:
+
+                        st.session_state.tm_access_token = (
+                            response.session.access_token
+                        )
+
+                        st.session_state.tm_user_id = (
+                            response.user.id
+                        )
+
+                        st.session_state.tm_user_email = (
+                            response.user.email
+                        )
+
+                        clear_user_workspace()
+
+                        st.rerun()
+
+                    else:
+
+                        st.success(
+                            "Account created. Check your email, "
+                            "confirm your address, then return here "
+                            "and log in."
+                        )
+
+                except Exception as error:
+
+                    st.error(f"Sign up failed: {error}")
+
+    st.stop()
+
+
+# --------------------------------------------------
+# USER SESSION AND LOGOUT
+# --------------------------------------------------
+
+supabase.postgrest.auth(
+    st.session_state.tm_access_token
+)
+
+user_id = st.session_state.tm_user_id
+
+
+with st.sidebar:
+
+    st.caption(
+        f"Signed in: {st.session_state.tm_user_email}"
+    )
+
+    if st.button(
+        "Logout",
+        key="tracemap_logout"
+    ):
+
+        try:
+            supabase.auth.sign_out()
+        except Exception:
+            pass
+
+        st.session_state.tm_access_token = None
+        st.session_state.tm_user_id = None
+        st.session_state.tm_user_email = None
+
+        clear_user_workspace()
+
+        st.rerun()
+
+
+# --------------------------------------------------
 # APPLICATION HEADER
 # --------------------------------------------------
 
@@ -298,11 +541,10 @@ uploaded_file = st.sidebar.file_uploader(
     help="Upload a Python file or complete Python project ZIP."
 )
 
-project_path = os.getcwd()
-
-analysis_project_path = project_path
+analysis_project_path = None
 is_uploaded_project = False
 uploaded_python_count = 0
+
 
 if uploaded_file is not None:
 
@@ -313,6 +555,10 @@ if uploaded_file is not None:
         )
 
         is_uploaded_project = True
+
+        st.session_state["uploaded_project_name"] = (
+            uploaded_file.name
+        )
 
         st.sidebar.success(
             "Project uploaded successfully!"
@@ -329,13 +575,25 @@ if uploaded_file is not None:
             f"Upload failed: {error}"
         )
 
-        analysis_project_path = project_path
+        analysis_project_path = None
         is_uploaded_project = False
+
+
+if analysis_project_path is None:
+
+    st.info(
+        "Welcome to your private TraceMap workspace. "
+        "Upload your own .py file or project ZIP from the sidebar "
+        "to begin. No application or developer files are scanned."
+    )
+
+    st.stop()
 
 
 project_python_files = get_python_files(
     analysis_project_path
 )
+
 
 if not project_python_files:
 
@@ -347,15 +605,20 @@ if not project_python_files:
 
 
 # --------------------------------------------------
-# PROJECT OVERVIEW
+# APPLICATION TABS
 # --------------------------------------------------
 
-overview_tab, dependency_tab, impact_tab = st.tabs([
+overview_tab, dependency_tab, impact_tab, history_tab = st.tabs([
     "🏠 Project Overview",
     "🔗 Dependencies",
-    "🔍 Change Impact"
+    "🔍 Change Impact",
+    "🕘 Analysis History"
 ])
 
+
+# --------------------------------------------------
+# PROJECT OVERVIEW
+# --------------------------------------------------
 
 with overview_tab:
 
@@ -692,6 +955,275 @@ with impact_tab:
                 st.success(
                     "No dependent files found for the selected file."
                 )
+
+
+# --------------------------------------------------
+# SAVE ANALYSIS TO HISTORY
+# --------------------------------------------------
+
+with impact_tab:
+
+    saved_results = st.session_state.get(
+        "impact_results"
+    )
+
+    if (
+        saved_results is not None
+        and saved_results.get("changed_file") == changed_file
+    ):
+
+        if st.button(
+            "Save Analysis to History",
+            key="save_analysis_history"
+        ):
+
+            try:
+
+                saved_risks = saved_results.get(
+                    "risk_results", []
+                )
+
+                if saved_risks:
+
+                    average_saved_score = round(
+                        sum(
+                            int(item.get("risk_score", 0))
+                            for item in saved_risks
+                        ) / len(saved_risks)
+                    )
+
+                    highest_saved_score = max(
+                        int(item.get("risk_score", 0))
+                        for item in saved_risks
+                    )
+
+                    saved_level = (
+                        "High"
+                        if highest_saved_score >= 70
+                        else "Medium"
+                        if highest_saved_score >= 40
+                        else "Low"
+                    )
+
+                else:
+
+                    average_saved_score = 0
+                    saved_level = "Low"
+
+                project_name = st.session_state.get(
+                    "uploaded_project_name",
+                    uploaded_file.name
+                )
+
+                record = {
+                    "user_id": user_id,
+                    "project_name": project_name,
+                    "changed_file": saved_results.get(
+                        "changed_file", ""
+                    ),
+                    "risk_score": average_saved_score,
+                    "risk_level": saved_level,
+                    "impacted_files": saved_results.get(
+                        "impacted_files", []
+                    ),
+                    "risk_results": saved_risks,
+                    "priority_list": saved_results.get(
+                        "priority_list", []
+                    )
+                }
+
+                supabase.table(
+                    "analysis_history"
+                ).insert(record).execute()
+
+                st.success(
+                    "Analysis saved to your history."
+                )
+
+            except Exception as error:
+
+                st.error(
+                    f"Could not save history: {error}"
+                )
+
+
+# --------------------------------------------------
+# USER-SPECIFIC ANALYSIS HISTORY
+# --------------------------------------------------
+
+with history_tab:
+
+    st.header("Your Analysis History")
+
+    st.caption(
+        "Only records belonging to your signed-in account are shown."
+    )
+
+    try:
+
+        history_response = (
+            supabase.table("analysis_history")
+            .select(
+                "id, created_at, project_name, changed_file, "
+                "risk_score, risk_level, impacted_files, "
+                "risk_results, priority_list"
+            )
+            .eq("user_id", user_id)
+            .order("created_at", desc=True)
+            .execute()
+        )
+
+        history_records = history_response.data or []
+
+        if history_records:
+
+            if st.button(
+                "Delete All My History",
+                key="delete_all_history",
+                type="secondary"
+            ):
+
+                supabase.table(
+                    "analysis_history"
+                ).delete().eq(
+                    "user_id", user_id
+                ).execute()
+
+                st.success(
+                    "Your analysis history has been deleted."
+                )
+
+                st.rerun()
+
+            for record in history_records:
+
+                created = str(
+                    record.get("created_at", "")
+                )
+
+                title = (
+                    f"{record.get('project_name') or 'Project'} — "
+                    f"{record.get('changed_file') or 'Changed file'} — "
+                    f"{created[:19]}"
+                )
+
+                with st.expander(title):
+
+                    c1, c2 = st.columns(2)
+
+                    c1.metric(
+                        "Risk Score",
+                        f"{record.get('risk_score', 0)}/100"
+                    )
+
+                    c2.metric(
+                        "Risk Level",
+                        record.get("risk_level") or "N/A"
+                    )
+
+                    st.write("**Impacted files**")
+
+                    st.write(
+                        record.get("impacted_files") or []
+                    )
+
+                    st.write("**Risk details**")
+
+                    risk_history_df = pd.DataFrame(
+                        record.get("risk_results") or []
+                    )
+
+                    if not risk_history_df.empty:
+
+                        st.dataframe(
+                            risk_history_df,
+                            width="stretch",
+                            hide_index=True,
+                            column_config={
+                                "file": st.column_config.TextColumn(
+                                    "File",
+                                    width="medium"
+                                ),
+                                "risk_score": st.column_config.NumberColumn(
+                                    "Risk",
+                                    width="small"
+                                ),
+                                "risk_level": st.column_config.TextColumn(
+                                    "Level",
+                                    width="small"
+                                ),
+                                "direct_dependents": st.column_config.NumberColumn(
+                                    "Direct",
+                                    width="small"
+                                ),
+                                "transitive_dependents": st.column_config.NumberColumn(
+                                    "Transitive",
+                                    width="small"
+                                ),
+                                "dependency_count": st.column_config.NumberColumn(
+                                    "Dependencies",
+                                    width="small"
+                                )
+                            }
+                        )
+
+                    else:
+
+                        st.info(
+                            "No risk details available."
+                        )
+
+                    st.write("**Testing priority**")
+
+                    priority_history_df = pd.DataFrame(
+                        record.get("priority_list") or []
+                    )
+
+                    if not priority_history_df.empty:
+
+                        st.dataframe(
+                            priority_history_df,
+                            width="stretch",
+                            hide_index=True
+                        )
+
+                    else:
+
+                        st.info(
+                            "No testing priority data available."
+                        )
+
+                    if st.button(
+                        "Delete this record",
+                        key=f"delete_history_{record['id']}"
+                    ):
+
+                        supabase.table(
+                            "analysis_history"
+                        ).delete().eq(
+                            "id", record["id"]
+                        ).eq(
+                            "user_id", user_id
+                        ).execute()
+
+                        st.success(
+                            "History record deleted."
+                        )
+
+                        st.rerun()
+
+        else:
+
+            st.info(
+                "No saved analysis history yet. Run a change-impact "
+                "analysis and select Save Analysis to History."
+            )
+
+    except Exception as error:
+
+        st.error(
+            f"Could not load analysis history: {error}"
+        )
 
 
 # --------------------------------------------------
