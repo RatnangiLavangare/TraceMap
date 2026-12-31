@@ -7,3 +7,4 @@ pytest
 pyinstaller
 supabase
 streamlit-cookies-controller
+reportlab

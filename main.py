@@ -1,10 +1,10 @@
-
 import streamlit as st
 import os
 import io
 import tempfile
 import zipfile
 import shutil
+import time
 import pandas as pd
 
 from supabase import create_client
@@ -51,62 +51,103 @@ cookie_controller = CookieController(
 
 
 class TraceMapAuthStorage(SyncSupportedStorage):
+    """Persist Supabase PKCE verifier across Streamlit reruns and OAuth redirect."""
 
     def __init__(self, cookie_storage):
         self.cookie_storage = cookie_storage
         self.memory_storage = SyncMemoryStorage()
 
-    def is_pkce_key(self, key):
-        return "code-verifier" in key
+    @staticmethod
+    def is_pkce_key(key):
+        # Supabase stores the PKCE verifier under <storage-key>-code-verifier.
+        return str(key).endswith("-code-verifier")
 
     def get_item(self, key):
+        if not self.is_pkce_key(key):
+            return self.memory_storage.get_item(key)
 
-        if self.is_pkce_key(key):
+        # First use the current Streamlit session copy, if available.
+        session_key = f"_tm_pkce_{key}"
+        try:
+            value = st.session_state.get(session_key)
+            if value:
+                return value
+        except Exception:
+            pass
 
-            # Refresh browser cookies before reading.
-            # The Supabase client retains this storage object
-            # across Streamlit reruns.
-            try:
-                self.cookie_storage.refresh()
-            except Exception:
-                pass
+        # After the OAuth redirect, ask the browser component for its current cookies.
+        try:
+            self.cookie_storage.refresh()
+        except Exception:
+            pass
 
-            return self.cookie_storage.get(key)
+        try:
+            all_cookies = self.cookie_storage.getAll() or {}
+            value = all_cookies.get(key)
+            if value:
+                st.session_state[session_key] = value
+                return value
+        except Exception:
+            pass
 
-        return self.memory_storage.get_item(key)
+        try:
+            value = self.cookie_storage.get(key)
+            if value:
+                st.session_state[session_key] = value
+                return value
+        except Exception:
+            pass
+
+        return None
 
     def set_item(self, key, value):
+        if not self.is_pkce_key(key):
+            self.memory_storage.set_item(key, value)
+            return
 
-        if self.is_pkce_key(key):
+        # Keep the verifier through Streamlit reruns and persist it in the browser.
+        try:
+            st.session_state[f"_tm_pkce_{key}"] = value
+        except Exception:
+            pass
 
+        try:
             self.cookie_storage.set(
                 name=key,
                 value=value,
                 path="/",
                 max_age=600,
                 secure=APP_URL.startswith("https://"),
-                same_site="lax"
+                same_site="lax",
             )
-
-        else:
-            self.memory_storage.set_item(key, value)
+        except TypeError:
+            # Compatibility with CookieController versions accepting positional args.
+            self.cookie_storage.set(key, value)
 
     def remove_item(self, key):
+        if not self.is_pkce_key(key):
+            self.memory_storage.remove_item(key)
+            return
 
-        if self.is_pkce_key(key):
+        try:
+            st.session_state.pop(f"_tm_pkce_{key}", None)
+        except Exception:
+            pass
 
+        try:
+            self.cookie_storage.remove(
+                name=key,
+                path="/",
+                secure=APP_URL.startswith("https://"),
+                same_site="lax",
+            )
+        except TypeError:
             try:
-                self.cookie_storage.remove(
-                    name=key,
-                    path="/",
-                    secure=APP_URL.startswith("https://"),
-                    same_site="lax"
-                )
+                self.cookie_storage.remove(key)
             except Exception:
                 pass
-
-        else:
-            self.memory_storage.remove_item(key)
+        except Exception:
+            pass
 
 
 # --------------------------------------------------
@@ -321,6 +362,100 @@ def extract_uploaded_project(uploaded_file):
 
 
 # --------------------------------------------------
+# REPORT AND COMPARISON HELPERS
+# --------------------------------------------------
+
+def build_analysis_pdf(results, project_name):
+    """Create a downloadable PDF summary of the latest impact analysis."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+
+    output = io.BytesIO()
+    doc = SimpleDocTemplate(output, pagesize=A4, rightMargin=16*mm,
+                            leftMargin=16*mm, topMargin=16*mm, bottomMargin=16*mm)
+    styles = getSampleStyleSheet()
+    story = [Paragraph("TraceMap – Change Impact and Risk Report", styles["Title"]),
+             Spacer(1, 8), Paragraph(f"Project: {project_name}", styles["Normal"]),
+             Paragraph(f"Changed file: {results.get('changed_file', 'N/A')}", styles["Normal"]),
+             Spacer(1, 10)]
+    impacted = results.get("impacted_files", [])
+    story.append(Paragraph(f"Affected files: {len(impacted)}", styles["Heading2"]))
+    for name in impacted:
+        story.append(Paragraph(str(name).replace("&", "&amp;"), styles["Normal"]))
+    story.append(Spacer(1, 10))
+    rows = [["File", "Risk Score", "Risk Level", "Direct", "Transitive"]]
+    for item in results.get("risk_results", []):
+        rows.append([str(item.get("file", "")), str(item.get("risk_score", "")),
+                     str(item.get("risk_level", "")), str(item.get("direct_dependents", "")),
+                     str(item.get("transitive_dependents", ""))])
+    if len(rows) > 1:
+        table = Table(rows, repeatRows=1, colWidths=[65*mm, 24*mm, 25*mm, 22*mm, 25*mm])
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#263746")),
+            ("TEXTCOLOR", (0,0), (-1,0), colors.white),
+            ("GRID", (0,0), (-1,-1), 0.4, colors.grey),
+            ("FONTSIZE", (0,0), (-1,-1), 8),
+            ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+            ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, colors.HexColor("#F2F5F7")]),
+        ]))
+        story.extend([Paragraph("Risk Details", styles["Heading2"]), table, Spacer(1, 10)])
+    priority_rows = [["File", "Risk Score", "Testing Priority"]]
+    for item in results.get("priority_list", []):
+        priority_rows.append([str(item.get("file", "")), str(item.get("risk_score", "")),
+                              str(item.get("priority", ""))])
+    if len(priority_rows) > 1:
+        story.extend([Paragraph("Testing Priority", styles["Heading2"]),
+                      Table(priority_rows, repeatRows=1)])
+    doc.build(story)
+    output.seek(0)
+    return output.getvalue()
+
+
+def compare_project_versions(old_path, new_path):
+    """Compare Python module and dependency sets from two uploaded versions."""
+    old_files = set(get_python_files(old_path))
+    new_files = set(get_python_files(new_path))
+    old_deps = analyze_dependencies(old_path) or {}
+    new_deps = analyze_dependencies(new_path) or {}
+    old_edges = {(str(module), str(dep)) for module, deps in old_deps.items() for dep in (deps or [])}
+    new_edges = {(str(module), str(dep)) for module, deps in new_deps.items() for dep in (deps or [])}
+    return {
+        "added_files": sorted(new_files - old_files),
+        "removed_files": sorted(old_files - new_files),
+        "added_dependencies": sorted(new_edges - old_edges),
+        "removed_dependencies": sorted(old_edges - new_edges),
+        "old_count": len(old_files), "new_count": len(new_files)
+    }
+
+
+def measure_scalability(project_path):
+    """Measure dependency scan time on progressively larger real file subsets."""
+    files = get_python_files(project_path)
+    if not files:
+        return pd.DataFrame(columns=["Python Modules", "Scan Time (seconds)"])
+    sample_sizes = sorted(set([1, min(5, len(files)), min(10, len(files)),
+                               min(25, len(files)), len(files)]))
+    rows = []
+    with tempfile.TemporaryDirectory(prefix="tracemap_scale_") as temp_root:
+        for count in sample_sizes:
+            subset = os.path.join(temp_root, f"subset_{count}")
+            os.makedirs(subset, exist_ok=True)
+            for relative in files[:count]:
+                source = os.path.join(project_path, relative)
+                destination = os.path.join(subset, relative)
+                os.makedirs(os.path.dirname(destination), exist_ok=True)
+                shutil.copy2(source, destination)
+            start = time.perf_counter()
+            analyze_dependencies(subset)
+            elapsed = time.perf_counter() - start
+            rows.append({"Python Modules": count, "Scan Time (seconds)": round(elapsed, 6)})
+    return pd.DataFrame(rows)
+
+
+# --------------------------------------------------
 # SUPABASE CONNECTION
 # --------------------------------------------------
 
@@ -328,9 +463,12 @@ def get_supabase_client():
 
     if "_tm_supabase_client" not in st.session_state:
 
-        auth_storage = TraceMapAuthStorage(
-            cookie_controller
-        )
+        if "_tm_auth_storage" not in st.session_state:
+            st.session_state["_tm_auth_storage"] = TraceMapAuthStorage(
+                cookie_controller
+            )
+
+        auth_storage = st.session_state["_tm_auth_storage"]
 
         auth_options = SyncClientOptions(
             flow_type="pkce",
@@ -354,6 +492,7 @@ def clear_user_workspace():
         "dependencies",
         "scanned_project",
         "impact_results",
+        "scalability_results",
         "uploaded_project_path",
         "uploaded_project_name"
     ]:
@@ -385,8 +524,6 @@ def set_user_session(auth_response):
         return True
 
     return False
-
-
 # --------------------------------------------------
 # INITIALIZE SESSION
 # --------------------------------------------------
@@ -442,8 +579,11 @@ if oauth_code:
 
         with st.spinner("Completing Google Login..."):
 
-            # TraceMapAuthStorage refreshes the browser cookie
-            # when Supabase requests the PKCE verifier.
+            # Refresh browser cookies before Supabase reads the PKCE verifier.
+            try:
+                cookie_controller.refresh()
+            except Exception:
+                pass
 
             oauth_response = (
                 supabase.auth.exchange_code_for_session({
@@ -474,7 +614,8 @@ if oauth_code:
 
         st.error(
             "Google Login could not be completed. "
-            "Please try again."
+            "The PKCE verification value may have expired or was not restored. "
+            "Please restart Google Login in the same browser."
         )
 
         st.caption(str(error))
@@ -515,7 +656,6 @@ if not st.session_state.tm_access_token:
 
             try:
 
-                # Remove previous OAuth URL before starting
                 st.session_state.pop(
                     "tm_google_oauth_url",
                     None
@@ -749,9 +889,7 @@ with st.sidebar:
 
         clear_user_workspace()
         st.rerun()
-
-
-# --------------------------------------------------
+        # --------------------------------------------------
 # APPLICATION HEADER
 # --------------------------------------------------
 
@@ -779,6 +917,12 @@ uploaded_file = st.sidebar.file_uploader(
     "Upload Python Project",
     type=["py", "zip"],
     help="Upload a Python file or complete Python project ZIP."
+)
+
+previous_version_file = st.sidebar.file_uploader(
+    "Upload Previous Version (optional)",
+    type=["py", "zip"],
+    help="Upload an earlier project version to compare module and dependency changes."
 )
 
 analysis_project_path = None
@@ -846,10 +990,11 @@ if not project_python_files:
 # APPLICATION TABS
 # --------------------------------------------------
 
-overview_tab, dependency_tab, impact_tab, history_tab = st.tabs([
+overview_tab, dependency_tab, impact_tab, comparison_tab, history_tab = st.tabs([
     "🏠 Project Overview",
     "🔗 Dependencies",
     "🔍 Change Impact",
+    "🆚 Version Comparison",
     "🕘 Analysis History"
 ])
 
@@ -890,6 +1035,53 @@ with overview_tab:
         "Select the Dependencies tab to analyze the "
         "relationships between project files."
     )
+
+    st.divider()
+
+    st.subheader("Scalability Analysis")
+
+    st.caption(
+        "Measured dependency-scan time for progressively "
+        "larger subsets of the uploaded project."
+    )
+
+    if st.button(
+        "Measure Scan Scalability",
+        key="measure_scalability"
+    ):
+
+        with st.spinner(
+            "Measuring scan time on project subsets..."
+        ):
+
+            try:
+
+                st.session_state["scalability_results"] = (
+                    measure_scalability(analysis_project_path)
+                )
+
+            except Exception as error:
+
+                st.error(
+                    f"Scalability measurement failed: {error}"
+                )
+
+    scalability_df = st.session_state.get(
+        "scalability_results"
+    )
+
+    if scalability_df is not None and not scalability_df.empty:
+
+        st.line_chart(
+            scalability_df.set_index("Python Modules"),
+            y="Scan Time (seconds)"
+        )
+
+        st.dataframe(
+            scalability_df,
+            use_container_width=True,
+            hide_index=True
+        )
 
 
 # --------------------------------------------------
@@ -1178,6 +1370,137 @@ with impact_tab:
                         hide_index=True
                     )
 
+                    st.subheader("Detailed Risk Explanation")
+
+                    st.caption(
+                        "Interpretation is based on the risk fields "
+                        "returned by the TraceMap risk engine."
+                    )
+
+                    for risk_item in risk_results:
+
+                        file_label = risk_item.get(
+                            "file",
+                            "Unknown file"
+                        )
+
+                        score = risk_item.get(
+                            "risk_score",
+                            0
+                        )
+
+                        level = risk_item.get(
+                            "risk_level",
+                            "Not classified"
+                        )
+
+                        direct = risk_item.get(
+                            "direct_dependents",
+                            0
+                        )
+
+                        transitive = risk_item.get(
+                            "transitive_dependents",
+                            0
+                        )
+
+                        dependency_count = risk_item.get(
+                            "dependency_count",
+                            0
+                        )
+
+                        with st.expander(
+                            f"{file_label} — {level} risk ({score}/100)"
+                        ):
+
+                            st.write(
+                                f"**Risk score:** {score}/100"
+                            )
+
+                            st.write(
+                                f"**Risk level:** {level}"
+                            )
+
+                            st.write(
+                                f"**Direct dependents:** {direct}"
+                            )
+
+                            st.write(
+                                f"**Transitive dependents:** {transitive}"
+                            )
+
+                            st.write(
+                                f"**Dependency count:** {dependency_count}"
+                            )
+
+                            if int(score or 0) >= 70:
+
+                                st.warning(
+                                    "High risk: prioritize testing this "
+                                    "file and its affected modules first "
+                                    "(P1 threshold)."
+                                )
+
+                            elif int(score or 0) >= 40:
+
+                                st.info(
+                                    "Medium risk: schedule testing soon "
+                                    "(P2 threshold)."
+                                )
+
+                            else:
+
+                                st.success(
+                                    "Low risk: normal testing priority "
+                                    "(P3 threshold)."
+                                )
+
+                    st.subheader("Export Analysis Report")
+
+                    csv_data = risk_df.to_csv(
+                        index=False
+                    ).encode("utf-8-sig")
+
+                    st.download_button(
+                        "Download Risk Details (CSV)",
+                        csv_data,
+                        file_name="tracemap_risk_report.csv",
+                        mime="text/csv",
+                        key="download_risk_csv"
+                    )
+
+                    try:
+
+                        pdf_data = build_analysis_pdf(
+                            results,
+                            st.session_state.get(
+                                "uploaded_project_name",
+                                uploaded_file.name
+                            )
+                        )
+
+                        st.download_button(
+                            "Download Full Analysis Report (PDF)",
+                            pdf_data,
+                            file_name="tracemap_analysis_report.pdf",
+                            mime="application/pdf",
+                            key="download_analysis_pdf"
+                        )
+
+                    except ImportError:
+
+                        st.warning(
+                            "PDF export requires reportlab. "
+                            "Add reportlab to requirements.txt "
+                            "and redeploy."
+                        )
+
+                    except Exception as error:
+
+                        st.error(
+                            f"Could not generate PDF report: {error}"
+                        )
+
                 else:
 
                     st.info(
@@ -1189,6 +1512,165 @@ with impact_tab:
                 st.success(
                     "No dependent files found for the selected file."
                 )
+                # --------------------------------------------------
+# BEFORE-AND-AFTER PROJECT COMPARISON
+# --------------------------------------------------
+
+with comparison_tab:
+
+    st.header("Before vs After Project Comparison")
+
+    st.write(
+        "Compare the uploaded current project with an earlier "
+        "version to identify added or removed Python files and "
+        "dependency relationships."
+    )
+
+    if previous_version_file is None:
+
+        st.info(
+            "Upload an earlier .py file or project ZIP from "
+            "the sidebar to enable version comparison."
+        )
+
+    else:
+
+        try:
+
+            previous_path, previous_count = (
+                extract_uploaded_project(previous_version_file)
+            )
+
+            comparison_results = compare_project_versions(
+                previous_path,
+                analysis_project_path
+            )
+
+            c1, c2 = st.columns(2)
+
+            c1.metric(
+                "Previous Python Modules",
+                comparison_results["old_count"]
+            )
+
+            c2.metric(
+                "Current Python Modules",
+                comparison_results["new_count"]
+            )
+
+            st.subheader("Python File Changes")
+
+            a, b = st.columns(2)
+
+            with a:
+
+                st.markdown("**Added files**")
+
+                st.write(
+                    comparison_results["added_files"] or "None"
+                )
+
+            with b:
+
+                st.markdown("**Removed files**")
+
+                st.write(
+                    comparison_results["removed_files"] or "None"
+                )
+
+            st.subheader("Dependency Changes")
+
+            a, b = st.columns(2)
+
+            with a:
+
+                st.markdown(
+                    "**Added dependency relationships**"
+                )
+
+                st.write(
+                    [
+                        f"{src} → {dst}"
+                        for src, dst
+                        in comparison_results["added_dependencies"]
+                    ] or "None"
+                )
+
+            with b:
+
+                st.markdown(
+                    "**Removed dependency relationships**"
+                )
+
+                st.write(
+                    [
+                        f"{src} → {dst}"
+                        for src, dst
+                        in comparison_results["removed_dependencies"]
+                    ] or "None"
+                )
+
+            comparison_rows = (
+                [
+                    {
+                        "Change Type": "Added file",
+                        "Item": x
+                    }
+                    for x in comparison_results["added_files"]
+                ]
+                +
+                [
+                    {
+                        "Change Type": "Removed file",
+                        "Item": x
+                    }
+                    for x in comparison_results["removed_files"]
+                ]
+                +
+                [
+                    {
+                        "Change Type": "Added dependency",
+                        "Item": f"{a} -> {b}"
+                    }
+                    for a, b in comparison_results["added_dependencies"]
+                ]
+                +
+                [
+                    {
+                        "Change Type": "Removed dependency",
+                        "Item": f"{a} -> {b}"
+                    }
+                    for a, b in comparison_results["removed_dependencies"]
+                ]
+            )
+
+            if comparison_rows:
+
+                comparison_df = pd.DataFrame(
+                    comparison_rows
+                )
+
+                st.download_button(
+                    "Download Comparison (CSV)",
+                    comparison_df.to_csv(
+                        index=False
+                    ).encode("utf-8-sig"),
+                    "tracemap_version_comparison.csv",
+                    "text/csv",
+                    key="download_version_comparison"
+                )
+
+            else:
+
+                st.success(
+                    "No file or dependency differences were detected."
+                )
+
+        except Exception as error:
+
+            st.error(
+                f"Version comparison failed: {error}"
+            )
 
 
 # --------------------------------------------------
@@ -1254,16 +1736,19 @@ with impact_tab:
                     "user_id": user_id,
                     "project_name": project_name,
                     "changed_file": saved_results.get(
-                        "changed_file", ""
+                        "changed_file",
+                        ""
                     ),
                     "risk_score": average_saved_score,
                     "risk_level": saved_level,
                     "impacted_files": saved_results.get(
-                        "impacted_files", []
+                        "impacted_files",
+                        []
                     ),
                     "risk_results": saved_risks,
                     "priority_list": saved_results.get(
-                        "priority_list", []
+                        "priority_list",
+                        []
                     )
                 }
 
